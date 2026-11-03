@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { brl, fromISO, occurrences, periodRange, savingsOptions, summarize, toISO, type Entry, type Frequency, type Kind } from "@/lib/finance";
+import { brl, fromISO, occurrences, periodRange, savingsOptions, savingsProgress, summarize, toISO, type Entry, type Frequency, type Kind, type SavingsProgress } from "@/lib/finance";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -81,6 +81,7 @@ function Index() {
         </div>
 
         <SavingsPlanner today={today} onAdd={add} />
+        {today && <SavingsPlans entries={entries} today={today} />}
 
         <section className="mt-8 rounded-2xl border bg-card p-6">
           <h2 className="font-display text-2xl mb-4">Timeline for this period</h2>
@@ -215,7 +216,7 @@ function SavingsPlanner({ today, onAdd }: { today: string; onAdd: (e: Entry) => 
               <p className="text-xs text-muted-foreground">{o.payments} payments · last on {fmtDate(o.lastDate)}</p>
               <Button className="mt-3 w-full" size="sm" variant={o.frequency === "biweekly" ? "default" : "secondary"}
                 onClick={() => {
-                  onAdd({ id: crypto.randomUUID(), kind: "expense", name: `Savings: ${label}`, amount: o.amount, date: s, frequency: o.frequency, endDate: o.lastDate });
+                  onAdd({ id: crypto.randomUUID(), kind: "expense", name: `Savings: ${label}`, amount: o.amount, date: s, frequency: o.frequency, endDate: o.lastDate, savings: { target: t, deadline } });
                   setAdded(`${freqLabel[o.frequency]} saving of ${brl(o.amount)} added to expenses.`);
                 }}>Add to expenses</Button>
             </div>
@@ -223,6 +224,57 @@ function SavingsPlanner({ today, onAdd }: { today: string; onAdd: (e: Entry) => 
         </div>
       )}
       {added && <p className="mt-3 text-sm text-income">{added}</p>}
+    </section>
+  );
+}
+
+function SavingsPlans({ entries, today }: { entries: Entry[]; today: string }) {
+  const plans = entries.map((e) => savingsProgress(e, today)).filter((p): p is SavingsProgress => p !== null);
+  return (
+    <section className="mt-8 rounded-2xl border bg-card p-6">
+      <h2 className="font-display text-2xl">Savings progress</h2>
+      <p className="mb-4 text-sm text-muted-foreground">What each goal has collected so far and what's still missing.</p>
+      {!plans.length ? (
+        <p className="text-sm text-muted-foreground">No savings plans yet — set a goal above and add it to expenses.</p>
+      ) : (
+        <>
+          <ul className="grid gap-4 sm:grid-cols-2">
+            {plans.map((p) => {
+              const status = p.done ? "Goal reached" : p.missed ? "Past your date" : "In progress";
+              const tone = p.done ? "text-income" : p.missed ? "text-expense" : "text-muted-foreground";
+              return (
+                <li key={p.entryId} className="rounded-xl border bg-background p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-medium">{p.name.replace(/^Savings:\s*/, "")}</p>
+                      <p className="text-xs text-muted-foreground">{brl(p.target)} by {fmtDate(p.deadline)} · {freqLabel[p.frequency]} {brl(p.perPayment)}</p>
+                    </div>
+                    <span className={`shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs ${tone}`}>{status}</span>
+                  </div>
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${p.percent}%` }} />
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-widest text-muted-foreground">Saved</p>
+                      <p className="font-mono text-lg text-income">{brl(p.saved)}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs uppercase tracking-widest text-muted-foreground">Left</p>
+                      <p className={`font-mono text-lg ${p.left > 0 ? "text-expense" : "text-income"}`}>{brl(p.left)}</p>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {p.paidCount} of {p.totalPayments} payments made
+                    {p.nextDate ? ` · next on ${fmtDate(p.nextDate)}` : " · nothing left to pay"}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-4 text-xs text-muted-foreground">"Saved" counts the payments already due up to today.</p>
+        </>
+      )}
     </section>
   );
 }
