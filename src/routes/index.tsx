@@ -1,24 +1,172 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { brl, fromISO, occurrences, periodRange, summarize, toISO, type Entry, type Frequency, type Kind } from "@/lib/finance";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "Saldo — Recurring Costs Tracker (R$)" },
+      { name: "description", content: "Track income and recurring expenses in Brazilian reais and see what's left to spend." },
+      { property: "og:title", content: "Saldo — Recurring Costs Tracker" },
+      { property: "og:description", content: "See what's left to spend weekly, biweekly or monthly." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
+const KEY = "saldo-entries";
+type Period = Exclude<Frequency, "once">;
+const freqLabel: Record<Frequency, string> = { once: "One time", weekly: "Weekly", biweekly: "Biweekly", monthly: "Monthly" };
+const fmtDate = (s: string) => fromISO(s).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
 function Index() {
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [period, setPeriod] = useState<Period>("monthly");
+  const [today, setToday] = useState("");
+
+  useEffect(() => {
+    try { setEntries(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch { /* ignore */ }
+    setToday(toISO(new Date()));
+    setLoaded(true);
+  }, []);
+  useEffect(() => { if (loaded) localStorage.setItem(KEY, JSON.stringify(entries)); }, [entries, loaded]);
+
+  const range = today ? periodRange(today, period) : null;
+  const sum = useMemo(() => (range ? summarize(entries, range.from, range.to) : null), [entries, range?.from, range?.to]);
+
+  const add = (e: Entry) => setEntries((p) => [...p, e]);
+  const remove = (id: string) => setEntries((p) => p.filter((e) => e.id !== id));
+  const override = (id: string, date: string) => {
+    const v = prompt(`New amount for ${fmtDate(date)} (R$)`);
+    if (v == null) return;
+    const n = parseFloat(v.replace(",", "."));
+    if (isNaN(n)) return;
+    setEntries((p) => p.map((e) => (e.id === id ? { ...e, overrides: { ...e.overrides, [date]: n } } : e)));
+  };
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <main className="min-h-screen bg-background">
+      <div className="mx-auto max-w-5xl px-5 py-10">
+        <header className="mb-8">
+          <p className="font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">Saldo</p>
+          <h1 className="font-display text-4xl md:text-5xl text-foreground">What's left to spend</h1>
+        </header>
+
+        <section className="rounded-2xl bg-card p-6 shadow-soft border">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex gap-1 rounded-full bg-muted p-1">
+              {(["weekly", "biweekly", "monthly"] as Period[]).map((p) => (
+                <button key={p} onClick={() => setPeriod(p)}
+                  className={`rounded-full px-4 py-1.5 text-sm transition ${period === p ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                  {freqLabel[p]}
+                </button>
+              ))}
+            </div>
+            {range && <p className="text-sm text-muted-foreground">{fmtDate(range.from)} → {fmtDate(range.to)}</p>}
+          </div>
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            <Stat label="Income" value={sum?.income ?? 0} tone="text-income" />
+            <Stat label="Expenses" value={sum?.expense ?? 0} tone="text-expense" />
+            <Stat label="Left over" value={sum?.left ?? 0} tone={(sum?.left ?? 0) < 0 ? "text-expense" : "text-foreground"} big />
+          </div>
+        </section>
+
+        <div className="mt-8 grid gap-6 md:grid-cols-2">
+          <EntryForm kind="income" onAdd={add} defaultDate={today} />
+          <EntryForm kind="expense" onAdd={add} defaultDate={today} />
+        </div>
+
+        <section className="mt-8 rounded-2xl border bg-card p-6">
+          <h2 className="font-display text-2xl mb-4">Timeline for this period</h2>
+          {!sum?.timeline.length ? <p className="text-sm text-muted-foreground">Nothing scheduled in this period yet.</p> : (
+            <ul className="divide-y">
+              {sum.timeline.map((o) => (
+                <li key={o.entryId + o.date} className="flex items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="font-medium">{o.name}</p>
+                    <p className="text-xs text-muted-foreground">{fmtDate(o.date)}</p>
+                  </div>
+                  <div className="flex items-center gap-4 text-right">
+                    <button onClick={() => override(o.entryId, o.date)} className="text-xs text-muted-foreground underline-offset-4 hover:underline">change value</button>
+                    <span className={`font-mono ${o.kind === "income" ? "text-income" : "text-expense"}`}>{o.kind === "income" ? "+" : "−"}{brl(o.amount)}</span>
+                    <span className="w-28 font-mono text-sm text-muted-foreground">{brl(o.balance)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="mt-8 rounded-2xl border bg-card p-6">
+          <h2 className="font-display text-2xl mb-4">All entries</h2>
+          {!entries.length ? <p className="text-sm text-muted-foreground">Add your salary and bills above.</p> : (
+            <ul className="divide-y">
+              {entries.map((e) => {
+                const next = today ? occurrences(e, today, "9999-12-31")[0] : undefined;
+                return (
+                  <li key={e.id} className="flex items-center justify-between py-3">
+                    <div>
+                      <p className="font-medium">{e.name} <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{freqLabel[e.frequency]}</span></p>
+                      <p className="text-xs text-muted-foreground">{next ? `Next: ${fmtDate(next.date)}` : "Past"}</p>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <span className={`font-mono ${e.kind === "income" ? "text-income" : "text-expense"}`}>{brl(e.amount)}</span>
+                      <Button variant="ghost" size="sm" onClick={() => remove(e.id)}>Remove</Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function Stat({ label, value, tone, big }: { label: string; value: number; tone: string; big?: boolean }) {
+  return (
+    <div className={`rounded-xl p-4 ${big ? "bg-accent" : "bg-muted"}`}>
+      <p className="text-xs uppercase tracking-widest text-muted-foreground">{label}</p>
+      <p className={`mt-1 font-display ${big ? "text-4xl" : "text-2xl"} ${tone}`}>{brl(value)}</p>
     </div>
+  );
+}
+
+function EntryForm({ kind, onAdd, defaultDate }: { kind: Kind; onAdd: (e: Entry) => void; defaultDate: string }) {
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState("");
+  const [frequency, setFrequency] = useState<Frequency>("monthly");
+  const isIncome = kind === "income";
+  const input = "w-full rounded-lg border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring";
+
+  return (
+    <form className="rounded-2xl border bg-card p-6"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        const n = parseFloat(amount.replace(",", "."));
+        const d = date || defaultDate;
+        if (!n || !d) return;
+        onAdd({ id: crypto.randomUUID(), kind, name: name || (isIncome ? "Salary" : "Expense"), amount: n, date: d, frequency });
+        setName(""); setAmount("");
+      }}>
+      <h2 className={`font-display text-2xl mb-4 ${isIncome ? "text-income" : "text-expense"}`}>{isIncome ? "Add income" : "Add expense"}</h2>
+      <div className="grid gap-3">
+        <input className={input} placeholder={isIncome ? "Salary" : "Credit card"} value={name} onChange={(e) => setName(e.target.value)} />
+        <div className="grid grid-cols-2 gap-3">
+          <input className={input} inputMode="decimal" placeholder="R$ 0,00" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+          <input className={input} type="date" value={date || defaultDate} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        <select className={input} value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)}>
+          {(Object.keys(freqLabel) as Frequency[]).map((f) => <option key={f} value={f}>{freqLabel[f]}</option>)}
+        </select>
+        <Button type="submit" variant={isIncome ? "default" : "secondary"}>Add</Button>
+      </div>
+    </form>
   );
 }
