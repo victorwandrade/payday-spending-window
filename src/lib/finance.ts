@@ -8,7 +8,7 @@ export interface Entry {
   amount: number;
   date: string; // YYYY-MM-DD, first occurrence
   frequency: Frequency;
-  endDate?: string; // last payment date (inclusive)
+  endDate?: string | undefined; // last payment date (inclusive)
   overrides?: Record<string, number>; // occurrence date -> amount for that date
 }
 
