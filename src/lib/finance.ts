@@ -83,3 +83,19 @@ export function summarize(entries: Entry[], from: string, to: string) {
 }
 
 export const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+export interface SavingsOption {
+  frequency: Exclude<Frequency, "once">;
+  payments: number;
+  amount: number;
+  lastDate: string;
+}
+
+/** How much to put aside per payment to reach `target` by `deadline`, starting on `start`. */
+export function savingsOptions(target: number, start: string, deadline: string): SavingsOption[] {
+  return (["weekly", "biweekly", "monthly"] as const).flatMap((frequency) => {
+    const occ = occurrences({ id: "", kind: "expense", name: "", amount: 0, date: start, frequency }, start, deadline);
+    if (!occ.length || target <= 0) return [];
+    return [{ frequency, payments: occ.length, amount: Math.ceil((target / occ.length) * 100) / 100, lastDate: occ[occ.length - 1]!.date }];
+  });
+}

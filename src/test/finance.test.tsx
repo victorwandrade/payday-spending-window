@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarize, occurrences, type Entry } from "@/lib/finance";
+import { summarize, occurrences, savingsOptions, type Entry } from "@/lib/finance";
 
 describe("finance", () => {
   it("3000 income on 11/06 minus 2000 card on 11/18 leaves 1000", () => {
@@ -21,5 +21,9 @@ describe("finance", () => {
   it("stops after the last payment date", () => {
     const e: Entry = { id: "e", kind: "expense", name: "Loan", amount: 500, date: "2026-11-18", frequency: "monthly", endDate: "2027-01-18" };
     expect(occurrences(e, "2026-11-01", "2027-06-30").map((x) => x.date)).toEqual(["2026-11-18", "2026-12-18", "2027-01-18"]);
+  });
+  it("3500 by May 21 2027 starting Nov 6 2026 biweekly = 14 payments of 250", () => {
+    const bi = savingsOptions(3500, "2026-11-06", "2027-05-21").find((o) => o.frequency === "biweekly")!;
+    expect([bi.payments, bi.amount, bi.lastDate]).toEqual([14, 250, "2027-05-21"]);
   });
 });

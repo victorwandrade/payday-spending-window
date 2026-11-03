@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { brl, fromISO, occurrences, periodRange, summarize, toISO, type Entry, type Frequency, type Kind } from "@/lib/finance";
+import { brl, fromISO, occurrences, periodRange, savingsOptions, summarize, toISO, type Entry, type Frequency, type Kind } from "@/lib/finance";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -79,6 +79,8 @@ function Index() {
           <EntryForm kind="income" onAdd={add} defaultDate={today} />
           <EntryForm kind="expense" onAdd={add} defaultDate={today} />
         </div>
+
+        <SavingsPlanner today={today} onAdd={add} />
 
         <section className="mt-8 rounded-2xl border bg-card p-6">
           <h2 className="font-display text-2xl mb-4">Timeline for this period</h2>
@@ -175,5 +177,52 @@ function EntryForm({ kind, onAdd, defaultDate }: { kind: Kind; onAdd: (e: Entry)
         <Button type="submit" variant={isIncome ? "default" : "secondary"}>Add</Button>
       </div>
     </form>
+  );
+}
+
+function SavingsPlanner({ today, onAdd }: { today: string; onAdd: (e: Entry) => void }) {
+  const [name, setName] = useState("");
+  const [target, setTarget] = useState("");
+  const [deadline, setDeadline] = useState("");
+  const [start, setStart] = useState("");
+  const [added, setAdded] = useState<string | null>(null);
+  const input = "w-full rounded-lg border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring";
+  const s = start || today;
+  const t = parseFloat(target.replace(",", "."));
+  const options = t > 0 && deadline && s && deadline >= s ? savingsOptions(t, s, deadline) : [];
+  const label = name || "Savings";
+
+  return (
+    <section className="mt-8 rounded-2xl border bg-card p-6">
+      <h2 className="font-display text-2xl">Savings plan</h2>
+      <p className="mb-4 text-sm text-muted-foreground">Set a goal and pick how often to put money aside. It's added as an expense so it comes out of what's left to spend.</p>
+      <div className="grid gap-3 sm:grid-cols-4">
+        <label className="grid gap-1 text-xs text-muted-foreground">Goal
+          <input className={input} placeholder="Wedding trip" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="grid gap-1 text-xs text-muted-foreground">Amount
+          <input className={input} inputMode="decimal" placeholder="R$ 3500" value={target} onChange={(e) => setTarget(e.target.value)} /></label>
+        <label className="grid gap-1 text-xs text-muted-foreground">First saving on
+          <input className={input} type="date" value={s} onChange={(e) => setStart(e.target.value)} /></label>
+        <label className="grid gap-1 text-xs text-muted-foreground">Reach it by
+          <input className={input} type="date" value={deadline} min={s} onChange={(e) => setDeadline(e.target.value)} /></label>
+      </div>
+      {options.length > 0 && (
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          {options.map((o) => (
+            <div key={o.frequency} className={`rounded-xl p-4 ${o.frequency === "biweekly" ? "bg-accent" : "bg-muted"}`}>
+              <p className="text-xs uppercase tracking-widest text-muted-foreground">{freqLabel[o.frequency]}</p>
+              <p className="mt-1 font-display text-3xl">{brl(o.amount)}</p>
+              <p className="text-xs text-muted-foreground">{o.payments} payments · last on {fmtDate(o.lastDate)}</p>
+              <Button className="mt-3 w-full" size="sm" variant={o.frequency === "biweekly" ? "default" : "secondary"}
+                onClick={() => {
+                  onAdd({ id: crypto.randomUUID(), kind: "expense", name: `Savings: ${label}`, amount: o.amount, date: s, frequency: o.frequency, endDate: o.lastDate });
+                  setAdded(`${freqLabel[o.frequency]} saving of ${brl(o.amount)} added to expenses.`);
+                }}>Add to expenses</Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {added && <p className="mt-3 text-sm text-income">{added}</p>}
+    </section>
   );
 }
