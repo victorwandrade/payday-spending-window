@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarize, occurrences, savingsOptions, type Entry } from "@/lib/finance";
+import { summarize, occurrences, savingsOptions, savingsProgress, type Entry } from "@/lib/finance";
 
 describe("finance", () => {
   it("3000 income on 11/06 minus 2000 card on 11/18 leaves 1000", () => {
