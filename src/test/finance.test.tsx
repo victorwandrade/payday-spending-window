@@ -18,4 +18,8 @@ describe("finance", () => {
     const e: Entry = { id: "s", kind: "income", name: "S", amount: 1500, date: "2026-11-06", frequency: "biweekly" };
     expect(occurrences(e, "2026-11-01", "2026-11-30").map((x) => x.date)).toEqual(["2026-11-06", "2026-11-20"]);
   });
+  it("stops after the last payment date", () => {
+    const e: Entry = { id: "e", kind: "expense", name: "Loan", amount: 500, date: "2026-11-18", frequency: "monthly", endDate: "2027-01-18" };
+    expect(occurrences(e, "2026-11-01", "2027-06-30").map((x) => x.date)).toEqual(["2026-11-18", "2026-12-18", "2027-01-18"]);
+  });
 });

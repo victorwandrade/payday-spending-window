@@ -8,6 +8,7 @@ export interface Entry {
   amount: number;
   date: string; // YYYY-MM-DD, first occurrence
   frequency: Frequency;
+  endDate?: string | undefined; // last payment date (inclusive)
   overrides?: Record<string, number>; // occurrence date -> amount for that date
 }
 
@@ -48,7 +49,7 @@ export function occurrences(entry: Entry, from: string, to: string): Occurrence[
       d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i * step);
     }
     const iso = toISO(d);
-    if (iso > to) break;
+    if (iso > to || (entry.endDate && iso > entry.endDate)) break;
     if (iso >= from) {
       out.push({
         entryId: entry.id,

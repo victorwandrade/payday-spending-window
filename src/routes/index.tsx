@@ -111,7 +111,7 @@ function Index() {
                   <li key={e.id} className="flex items-center justify-between py-3">
                     <div>
                       <p className="font-medium">{e.name} <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{freqLabel[e.frequency]}</span></p>
-                      <p className="text-xs text-muted-foreground">{next ? `Next: ${fmtDate(next.date)}` : "Past"}</p>
+                      <p className="text-xs text-muted-foreground">{next ? `Next: ${fmtDate(next.date)}` : "Finished"}{e.endDate ? ` · Last: ${fmtDate(e.endDate)}` : ""}</p>
                     </div>
                     <div className="flex items-center gap-4">
                       <span className={`font-mono ${e.kind === "income" ? "text-income" : "text-expense"}`}>{brl(e.amount)}</span>
@@ -142,6 +142,7 @@ function EntryForm({ kind, onAdd, defaultDate }: { kind: Kind; onAdd: (e: Entry)
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
   const [frequency, setFrequency] = useState<Frequency>("monthly");
+  const [endDate, setEndDate] = useState("");
   const isIncome = kind === "income";
   const input = "w-full rounded-lg border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring";
 
@@ -152,8 +153,8 @@ function EntryForm({ kind, onAdd, defaultDate }: { kind: Kind; onAdd: (e: Entry)
         const n = parseFloat(amount.replace(",", "."));
         const d = date || defaultDate;
         if (!n || !d) return;
-        onAdd({ id: crypto.randomUUID(), kind, name: name || (isIncome ? "Salary" : "Expense"), amount: n, date: d, frequency });
-        setName(""); setAmount("");
+        onAdd({ id: crypto.randomUUID(), kind, name: name || (isIncome ? "Salary" : "Expense"), amount: n, date: d, frequency, endDate: frequency !== "once" && endDate ? endDate : undefined });
+        setName(""); setAmount(""); setEndDate("");
       }}>
       <h2 className={`font-display text-2xl mb-4 ${isIncome ? "text-income" : "text-expense"}`}>{isIncome ? "Add income" : "Add expense"}</h2>
       <div className="grid gap-3">
@@ -165,6 +166,12 @@ function EntryForm({ kind, onAdd, defaultDate }: { kind: Kind; onAdd: (e: Entry)
         <select className={input} value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)}>
           {(Object.keys(freqLabel) as Frequency[]).map((f) => <option key={f} value={f}>{freqLabel[f]}</option>)}
         </select>
+        {frequency !== "once" && (
+          <label className="grid gap-1 text-xs text-muted-foreground">
+            Last payment (optional — leave empty if it never ends)
+            <input className={input} type="date" value={endDate} min={date || defaultDate} onChange={(e) => setEndDate(e.target.value)} />
+          </label>
+        )}
         <Button type="submit" variant={isIncome ? "default" : "secondary"}>Add</Button>
       </div>
     </form>
