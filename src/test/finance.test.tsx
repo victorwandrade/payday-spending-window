@@ -22,8 +22,8 @@ describe("finance", () => {
     const e: Entry = { id: "e", kind: "expense", name: "Loan", amount: 500, date: "2026-11-18", frequency: "monthly", endDate: "2027-01-18" };
     expect(occurrences(e, "2026-11-01", "2027-06-30").map((x) => x.date)).toEqual(["2026-11-18", "2026-12-18", "2027-01-18"]);
   });
-  it("3500 by May 21 2027 starting Nov 6 2026 biweekly = 14 payments of 250", () => {
+  it("3500 by May 21 2027 starting Nov 6 2026 biweekly = 15 payments of 233.34", () => {
     const bi = savingsOptions(3500, "2026-11-06", "2027-05-21").find((o) => o.frequency === "biweekly")!;
-    expect([bi.payments, bi.amount, bi.lastDate]).toEqual([14, 250, "2027-05-21"]);
+    expect([bi.payments, bi.amount, bi.lastDate]).toEqual([15, 233.34, "2027-05-21"]);
   });
 });
