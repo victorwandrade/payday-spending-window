@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { brl, fromISO, occurrences, periodRange, savingsOptions, summarize, toISO, type Entry, type Frequency, type Kind } from "@/lib/finance";
+import { brl, fromISO, occurrences, periodRange, savingsOptions, savingsProgress, summarize, toISO, type Entry, type Frequency, type Kind, type SavingsProgress } from "@/lib/finance";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -81,6 +81,7 @@ function Index() {
         </div>
 
         <SavingsPlanner today={today} onAdd={add} />
+        {today && <SavingsPlans entries={entries} today={today} />}
 
         <section className="mt-8 rounded-2xl border bg-card p-6">
           <h2 className="font-display text-2xl mb-4">Timeline for this period</h2>
@@ -215,7 +216,7 @@ function SavingsPlanner({ today, onAdd }: { today: string; onAdd: (e: Entry) => 
               <p className="text-xs text-muted-foreground">{o.payments} payments · last on {fmtDate(o.lastDate)}</p>
               <Button className="mt-3 w-full" size="sm" variant={o.frequency === "biweekly" ? "default" : "secondary"}
                 onClick={() => {
-                  onAdd({ id: crypto.randomUUID(), kind: "expense", name: `Savings: ${label}`, amount: o.amount, date: s, frequency: o.frequency, endDate: o.lastDate });
+                  onAdd({ id: crypto.randomUUID(), kind: "expense", name: `Savings: ${label}`, amount: o.amount, date: s, frequency: o.frequency, endDate: o.lastDate, savings: { target: t, deadline } });
                   setAdded(`${freqLabel[o.frequency]} saving of ${brl(o.amount)} added to expenses.`);
                 }}>Add to expenses</Button>
             </div>

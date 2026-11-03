@@ -10,6 +10,7 @@ export interface Entry {
   frequency: Frequency;
   endDate?: string | undefined; // last payment date (inclusive)
   overrides?: Record<string, number>; // occurrence date -> amount for that date
+  savings?: SavingsGoal; // set when this entry is a savings plan
 }
 
 export interface Occurrence {
@@ -98,4 +99,65 @@ export function savingsOptions(target: number, start: string, deadline: string):
     if (!occ.length || target <= 0) return [];
     return [{ frequency, payments: occ.length, amount: Math.ceil((target / occ.length) * 100) / 100, lastDate: occ[occ.length - 1]!.date }];
   });
+}
+
+export interface SavingsGoal {
+  target: number;
+  deadline: string; // YYYY-MM-DD, the date you need the money by
+}
+
+export interface SavingsProgress {
+  entryId: string;
+  name: string;
+  frequency: Frequency;
+  perPayment: number;
+  target: number;
+  deadline: string;
+  lastDate: string;
+  saved: number; // payments already due up to `today`
+  left: number;
+  paidCount: number;
+  totalPayments: number;
+  remainingPayments: number;
+  nextDate?: string;
+  percent: number;
+  done: boolean;
+  missed: boolean; // deadline reached without the goal
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Progress of a savings plan entry as of `today`. Returns null for non-plan entries. */
+export function savingsProgress(entry: Entry, today: string): SavingsProgress | null {
+  if (entry.kind !== "expense" || entry.frequency === "once" || !today) return null;
+  const isPlan = !!entry.savings || entry.name.startsWith("Savings: ");
+  if (!isPlan) return null;
+  const all = occurrences(entry, entry.date, "9999-12-31");
+  if (!all.length) return null;
+  const scheduled = round2(all.reduce((s, o) => s + o.amount, 0));
+  // Plans saved before goals were stored fall back to their scheduled total.
+  const target = entry.savings?.target ?? scheduled;
+  if (target <= 0) return null;
+  const paid = all.filter((o) => o.date <= today);
+  const saved = round2(paid.reduce((s, o) => s + o.amount, 0));
+  const deadline = entry.savings?.deadline ?? entry.endDate ?? all[all.length - 1]!.date;
+  const done = saved >= target - 0.005;
+  return {
+    entryId: entry.id,
+    name: entry.name,
+    frequency: entry.frequency,
+    perPayment: entry.amount,
+    target,
+    deadline,
+    lastDate: all[all.length - 1]!.date,
+    saved,
+    left: round2(Math.max(0, target - saved)),
+    paidCount: paid.length,
+    totalPayments: all.length,
+    remainingPayments: all.length - paid.length,
+    nextDate: all.find((o) => o.date > today)?.date,
+    percent: Math.min(100, round2((saved / target) * 100)),
+    done,
+    missed: !done && deadline <= today,
+  };
 }
