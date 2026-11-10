@@ -47,7 +47,7 @@ function dateInMonth(anchor: Date, requestedDay: number) {
 export function billForPurchase(card: CreditCard, purchaseDate: string) {
   const purchase = fromISO(purchaseDate);
   let closing = dateInMonth(purchase, card.closingDay);
-  if (toISO(purchase) > toISO(closing)) closing = dateInMonth(addMonths(purchase, 1), card.closingDay);
+  if (toISO(purchase) >= toISO(closing)) closing = dateInMonth(addMonths(purchase, 1), card.closingDay);
 
   let due = dateInMonth(closing, card.dueDay);
   if (card.dueDay <= card.closingDay) due = dateInMonth(addMonths(closing, 1), card.dueDay);

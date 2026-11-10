@@ -19,8 +19,12 @@ function purchase(overrides: Partial<Entry> = {}): Entry {
 }
 
 describe("credit card billing", () => {
-  it("a purchase on or before closing day enters that month's bill", () => {
-    expect(billForPurchase(card, "2026-11-20")).toEqual({ closingDate: "2026-11-20", dueDate: "2026-11-28" });
+  it("a purchase before closing day enters that month's bill", () => {
+    expect(billForPurchase(card, "2026-11-19")).toEqual({ closingDate: "2026-11-20", dueDate: "2026-11-28" });
+  });
+
+  it("a purchase on closing day moves to the next month's bill", () => {
+    expect(billForPurchase(card, "2026-11-20")).toEqual({ closingDate: "2026-12-20", dueDate: "2026-12-28" });
   });
 
   it("a purchase after closing day moves to the next bill", () => {
