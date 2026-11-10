@@ -26,4 +26,32 @@ describe("finance", () => {
     const bi = savingsOptions(3500, "2026-11-06", "2027-05-21").find((o) => o.frequency === "biweekly")!;
     expect([bi.payments, bi.amount, bi.lastDate]).toEqual([15, 233.34, "2027-05-21"]);
   });
+
+  const wedding: Entry = { id: "w", kind: "expense", name: "Savings: Wedding trip", amount: 233.34, date: "2026-11-06", frequency: "biweekly", endDate: "2027-05-21", savings: { target: 3500, deadline: "2027-05-21" } };
+
+  it("wedding plan on Dec 18 2026 has 4 payments in, 2566.64 left", () => {
+    const p = savingsProgress(wedding, "2026-12-18")!;
+    expect([p.saved, p.left, p.paidCount, p.remainingPayments, p.nextDate, p.percent]).toEqual([933.36, 2566.64, 4, 11, "2027-01-01", 26.67]);
+  });
+  it("nothing is saved before the first payment", () => {
+    const p = savingsProgress(wedding, "2026-11-01")!;
+    expect([p.saved, p.left, p.nextDate, p.done, p.missed]).toEqual([0, 3500, "2026-11-06", false, false]);
+  });
+  it("goal is reached once the last payment is due", () => {
+    const p = savingsProgress(wedding, "2027-05-21")!;
+    expect([p.saved, p.left, p.paidCount, p.done, p.missed, p.nextDate]).toEqual([3500.1, 0, 15, true, false, undefined]);
+  });
+  it("cutting payments short shows a shortfall past the deadline", () => {
+    const cut: Entry = { ...wedding, overrides: { "2026-11-06": 100, "2026-11-20": 100, "2026-12-04": 100, "2026-12-18": 100, "2027-01-01": 100 } };
+    const p = savingsProgress(cut, "2027-05-21")!;
+    expect([p.saved, p.left, p.done, p.missed]).toEqual([2833.4, 666.6, false, true]);
+  });
+  it("older plans without a stored goal fall back to their scheduled total", () => {
+    const { savings: _unused, ...legacy } = wedding;
+    const p = savingsProgress(legacy, "2026-12-18")!;
+    expect([p.target, p.saved, p.left]).toEqual([3500.1, 933.36, 2566.74]);
+  });
+  it("plain expenses are not savings plans", () => {
+    expect(savingsProgress({ id: "c", kind: "expense", name: "Credit card", amount: 2000, date: "2026-11-18", frequency: "monthly" }, "2026-12-18")).toBeNull();
+  });
 });

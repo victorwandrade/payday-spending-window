@@ -119,7 +119,7 @@ export interface SavingsProgress {
   paidCount: number;
   totalPayments: number;
   remainingPayments: number;
-  nextDate?: string;
+  nextDate: string | undefined;
   percent: number;
   done: boolean;
   missed: boolean; // deadline reached without the goal

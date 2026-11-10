@@ -8,3 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Architecture
+
+- Savings progress is derived from each plan's payment schedule (payments due up to today), not from recorded deposits — the app is a projection tool with no bank feed.
