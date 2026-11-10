@@ -1,16 +1,20 @@
 export type Frequency = "once" | "weekly" | "biweekly" | "monthly";
 export type Kind = "income" | "expense";
+export type PaymentMethod = "pix" | "cash" | "card";
 
 export interface Entry {
   id: string;
   kind: Kind;
   name: string;
   amount: number;
-  date: string; // YYYY-MM-DD, first occurrence
+  date: string; // YYYY-MM-DD, first occurrence or card purchase date
   frequency: Frequency;
   endDate?: string | undefined; // last payment date (inclusive)
   overrides?: Record<string, number>; // occurrence date -> amount for that date
   savings?: SavingsGoal; // set when this entry is a savings plan
+  paymentMethod?: PaymentMethod; // legacy entries default to Pix
+  cardId?: string; // required when paymentMethod is "card"
+  installments?: number; // number of monthly card bills; defaults to 1
 }
 
 export interface Occurrence {

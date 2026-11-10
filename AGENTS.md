@@ -11,4 +11,4 @@
 
 ## Architecture
 
-- Savings progress is derived from each plan's payment schedule (payments due up to today), not from recorded deposits — the app is a projection tool with no bank feed.
+- Recurring expense schedules live in `finance.ts`; card billing cycles and installment projections live in `cards.ts`. Card costs are grouped by payment-due month, not purchase month.

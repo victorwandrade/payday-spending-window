@@ -1,0 +1,135 @@
+import { fromISO, occurrences, toISO, type Entry } from "@/lib/finance";
+
+export interface CreditCard {
+  id: string;
+  nickname: string;
+  closingDay: number; // day of month, 1–31
+  dueDay: number; // day of month, 1–31
+}
+
+export interface CardCharge {
+  entryId: string;
+  name: string;
+  purchaseDate: string;
+  dueDate: string;
+  amount: number;
+  installment: number;
+  installments: number;
+  recurring: boolean;
+}
+
+export interface ScheduledPayment {
+  entryId: string;
+  name: string;
+  date: string;
+  amount: number;
+  method: "pix" | "cash" | "card";
+  cardId?: string;
+  installment?: number;
+  installments?: number;
+  recurring: boolean;
+}
+
+function addMonths(date: Date, months: number) {
+  const day = date.getDate();
+  const target = new Date(date.getFullYear(), date.getMonth() + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(day, lastDay));
+  return target;
+}
+
+function dateInMonth(anchor: Date, requestedDay: number) {
+  const lastDay = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate();
+  return new Date(anchor.getFullYear(), anchor.getMonth(), Math.min(requestedDay, lastDay));
+}
+
+/** Finds the statement and payment-due dates for a card purchase. */
+export function billForPurchase(card: CreditCard, purchaseDate: string) {
+  const purchase = fromISO(purchaseDate);
+  let closing = dateInMonth(purchase, card.closingDay);
+  if (toISO(purchase) > toISO(closing)) closing = dateInMonth(addMonths(purchase, 1), card.closingDay);
+
+  let due = dateInMonth(closing, card.dueDay);
+  if (card.dueDay <= card.closingDay) due = dateInMonth(addMonths(closing, 1), card.dueDay);
+
+  return { closingDate: toISO(closing), dueDate: toISO(due) };
+}
+
+function installmentAmounts(total: number, count: number) {
+  const cents = Math.round(total * 100);
+  const base = Math.floor(cents / count);
+  const extraCents = cents - base * count;
+  return Array.from({ length: count }, (_, index) => (base + (index < extraCents ? 1 : 0)) / 100);
+}
+
+/** Projects an entry's card charges into the bills due between `from` and `to`. */
+export function cardCharges(entry: Entry, card: CreditCard, from: string, to: string): CardCharge[] {
+  if (entry.kind !== "expense" || entry.paymentMethod !== "card" || entry.cardId !== card.id) return [];
+  const count = Math.max(1, Math.floor(entry.installments ?? 1));
+  const purchases = occurrences(entry, entry.date, to);
+  const charges: CardCharge[] = [];
+
+  for (const purchase of purchases) {
+    const firstDue = billForPurchase(card, purchase.date).dueDate;
+    const amounts = installmentAmounts(purchase.amount, count);
+    for (let index = 0; index < count; index++) {
+      const dueDate = toISO(addMonths(fromISO(firstDue), index));
+      if (dueDate < from) continue;
+      if (dueDate > to) break;
+      charges.push({
+        entryId: entry.id,
+        name: entry.name,
+        purchaseDate: purchase.date,
+        dueDate,
+        amount: amounts[index]!,
+        installment: index + 1,
+        installments: count,
+        recurring: entry.frequency !== "once",
+      });
+    }
+  }
+  return charges;
+}
+
+export function chargesForCard(entries: Entry[], card: CreditCard, from: string, to: string) {
+  return entries
+    .flatMap((entry) => cardCharges(entry, card, from, to))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name));
+}
+
+/** Combines card bills and direct Pix/cash payments into one dated schedule. */
+export function paymentSchedule(entries: Entry[], cards: CreditCard[], from: string, to: string): ScheduledPayment[] {
+  const cardPayments = cards.flatMap((card) =>
+    chargesForCard(entries, card, from, to).map((charge) => ({
+      entryId: charge.entryId,
+      name: charge.name,
+      date: charge.dueDate,
+      amount: charge.amount,
+      method: "card" as const,
+      cardId: card.id,
+      installment: charge.installment,
+      installments: charge.installments,
+      recurring: charge.recurring,
+    })),
+  );
+
+  const directPayments = entries
+    .filter((entry) => entry.kind === "expense" && entry.paymentMethod !== "card")
+    .flatMap((entry) => occurrences(entry, from, to).map((payment) => ({
+      entryId: entry.id,
+      name: entry.name,
+      date: payment.date,
+      amount: payment.amount,
+      method: entry.paymentMethod ?? "pix",
+      recurring: entry.frequency !== "once",
+    })));
+
+  return [...cardPayments, ...directPayments].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+}
+
+/** Normalizes recurring prices to an average monthly cost. */
+export function monthlyEquivalent(entry: Entry) {
+  if (entry.frequency === "once") return 0;
+  const multiplier = entry.frequency === "weekly" ? 52 / 12 : entry.frequency === "biweekly" ? 26 / 12 : 1;
+  return Math.round(entry.amount * multiplier * 100) / 100;
+}

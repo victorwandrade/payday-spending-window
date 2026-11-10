@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { billForPurchase, cardCharges, monthlyEquivalent, paymentSchedule, type CreditCard } from "@/lib/cards";
+import type { Entry } from "@/lib/finance";
+
+const card: CreditCard = { id: "nubank", nickname: "Nubank", closingDay: 20, dueDay: 28 };
+
+function purchase(overrides: Partial<Entry> = {}): Entry {
+  return {
+    id: "purchase",
+    kind: "expense",
+    name: "Headphones",
+    amount: 1000,
+    date: "2026-11-18",
+    frequency: "once",
+    paymentMethod: "card",
+    cardId: card.id,
+    ...overrides,
+  };
+}
+
+describe("credit card billing", () => {
+  it("a purchase on or before closing day enters that month's bill", () => {
+    expect(billForPurchase(card, "2026-11-20")).toEqual({ closingDate: "2026-11-20", dueDate: "2026-11-28" });
+  });
+
+  it("a purchase after closing day moves to the next bill", () => {
+    expect(billForPurchase(card, "2026-11-21")).toEqual({ closingDate: "2026-12-20", dueDate: "2026-12-28" });
+  });
+
+  it("a due day before the closing day falls in the following month", () => {
+    const earlyDue: CreditCard = { ...card, closingDay: 25, dueDay: 10 };
+    expect(billForPurchase(earlyDue, "2026-11-20").dueDate).toBe("2026-12-10");
+  });
+
+  it("three installments preserve the exact total and use consecutive due months", () => {
+    const charges = cardCharges(purchase({ installments: 3 }), card, "2026-11-01", "2027-01-31");
+    expect(charges.map((charge) => [charge.dueDate, charge.amount])).toEqual([
+      ["2026-11-28", 333.34],
+      ["2026-12-28", 333.33],
+      ["2027-01-28", 333.33],
+    ]);
+    expect(charges.reduce((sum, charge) => sum + charge.amount, 0)).toBeCloseTo(1000, 2);
+  });
+
+  it("a monthly card cost appears on the same purchase day each month", () => {
+    const recurring = purchase({ name: "Streaming", amount: 55.9, frequency: "monthly" });
+    const charges = cardCharges(recurring, card, "2026-11-01", "2027-01-31");
+    expect(charges.map((charge) => [charge.purchaseDate, charge.dueDate, charge.amount])).toEqual([
+      ["2026-11-18", "2026-11-28", 55.9],
+      ["2026-12-18", "2026-12-28", 55.9],
+      ["2027-01-18", "2027-01-28", 55.9],
+    ]);
+  });
+
+  it("Pix and cash use their payment date instead of a card bill date", () => {
+    const { cardId: _cardId, ...withoutCard } = purchase({ amount: 80 });
+    const pix: Entry = { ...withoutCard, paymentMethod: "pix" };
+    const schedule = paymentSchedule([pix], [card], "2026-11-01", "2026-11-30");
+    expect(schedule.map((payment) => [payment.date, payment.method, payment.amount])).toEqual([["2026-11-18", "pix", 80]]);
+  });
+
+  it("weekly recurring cost is normalized to an average monthly amount", () => {
+    expect(monthlyEquivalent(purchase({ amount: 100, frequency: "weekly" }))).toBe(433.33);
+  });
+});
