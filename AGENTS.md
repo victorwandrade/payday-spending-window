@@ -12,3 +12,4 @@
 ## Architecture
 
 - Recurring expense schedules live in `finance.ts`; card billing cycles and installment projections live in `cards.ts`. Card costs are grouped by payment-due month, not purchase month.
+- The home page is split into tabs (income/left over, cards, recurring costs, savings) held in local state; all share one entries list so leftover math sees everything.

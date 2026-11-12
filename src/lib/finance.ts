@@ -165,3 +165,15 @@ export function savingsProgress(entry: Entry, today: string): SavingsProgress | 
     missed: !done && deadline <= today,
   };
 }
+
+export type DurationUnit = "days" | "weeks" | "months";
+
+/** Target date for saving over `count` days/weeks/months starting on `start`. */
+export function deadlineFromDuration(start: string, count: number, unit: DurationUnit) {
+  const s = fromISO(start);
+  const n = Math.max(1, Math.floor(count));
+  if (unit === "months") return toISO(addMonthsSameDay(s, n));
+  return toISO(new Date(s.getFullYear(), s.getMonth(), s.getDate() + n * (unit === "weeks" ? 7 : 1)));
+}
+
+export const isSavingsEntry = (e: Entry) => e.kind === "expense" && (!!e.savings || e.name.startsWith("Savings: "));

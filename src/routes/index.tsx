@@ -9,6 +9,8 @@ import {
   CreditCard as CreditCardIcon,
   Layers,
   Pencil,
+  PiggyBank,
+  TrendingUp,
   Plus,
   Receipt,
   Repeat,
@@ -16,9 +18,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { brl, fromISO, occurrences, toISO, type Entry, type Frequency } from "@/lib/finance";
+import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, periodRange, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
   billForPurchase,
+  cashFlow,
   cardCharges,
   chargesForCard,
   monthlyEquivalent,
@@ -83,7 +86,7 @@ function Index() {
         setEntries(JSON.parse(saved));
       } else {
         const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || "[]") as Entry[];
-        setEntries(legacy.filter((entry) => entry.kind === "expense").map((entry) => ({ ...entry, paymentMethod: entry.paymentMethod ?? "pix" })));
+        setEntries(legacy.map((entry) => entry.kind === "expense" ? { ...entry, paymentMethod: entry.paymentMethod ?? "pix" } : entry));
       }
       setCards(JSON.parse(localStorage.getItem(CARD_KEY) || "[]"));
     } catch {
@@ -99,7 +102,8 @@ function Index() {
   useEffect(() => { if (loaded) localStorage.setItem(ENTRY_KEY, JSON.stringify(entries)); }, [entries, loaded]);
   useEffect(() => { if (loaded) localStorage.setItem(CARD_KEY, JSON.stringify(cards)); }, [cards, loaded]);
 
-  const recurring = entries.filter((entry) => entry.frequency !== "once");
+  const [tab, setTab] = useState<"overview" | "cards" | "costs" | "savings">("overview");
+  const recurring = entries.filter((entry) => entry.kind === "expense" && entry.frequency !== "once" && !isSavingsEntry(entry));
   const recurringMonthly = recurring.reduce((sum, entry) => sum + monthlyEquivalent(entry), 0);
   const currentMonth = today.slice(0, 7);
   const currentRange = currentMonth ? monthRange(currentMonth) : null;
@@ -159,25 +163,46 @@ function Index() {
             <h1 className="font-display text-4xl leading-tight text-foreground sm:text-5xl lg:text-6xl">Know what’s coming.<br />Every month.</h1>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground">Recurring costs, card bills and installments in one clear view — all in Brazilian reais.</p>
           </div>
-          <a href="#add-expense" className="inline-flex w-fit items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground shadow-soft transition hover:opacity-90">
+          <button type="button" onClick={() => setTab("costs")} className="inline-flex w-fit items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground shadow-soft transition hover:opacity-90">
             Add a cost <ArrowRight className="h-4 w-4" />
-          </a>
+          </button>
         </header>
 
-        <section aria-label="Cost overview" className="grid gap-4 md:grid-cols-3">
-          <OverviewCard icon={<Repeat className="h-5 w-5" />} label="Monthly recurring" value={recurringMonthly} note={`${recurring.length} active recurring ${recurring.length === 1 ? "cost" : "costs"}`} featured />
-          <OverviewCard icon={<CreditCardIcon className="h-5 w-5" />} label={`Cards · ${currentMonth ? monthName(currentMonth) : "This month"}`} value={currentCardTotal} note={`${cards.length} ${cards.length === 1 ? "card" : "cards"} being tracked`} />
-          <OverviewCard icon={<Receipt className="h-5 w-5" />} label="Due in the next 30 days" value={next30.reduce((sum, payment) => sum + payment.amount, 0)} note={`${next30.length} scheduled ${next30.length === 1 ? "payment" : "payments"}`} />
-        </section>
-
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-          <ExpenseForm cards={cards} today={today} onAdd={addEntry} onAddCard={addCard} />
-          <CardManager cards={cards} onAdd={addCard} onRemove={removeCard} />
+        <div role="tablist" aria-label="Sections" className="mb-8 flex flex-wrap gap-2 border-b pb-4">
+          {([["overview", "Income & left over", TrendingUp], ["cards", "Credit cards", CreditCardIcon], ["costs", "Recurring costs", Repeat], ["savings", "Savings", PiggyBank]] as const).map(([id, label, Icon]) => (
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition ${tab === id ? "bg-primary text-primary-foreground" : "bg-card border text-muted-foreground hover:text-foreground"}`}>
+              <Icon className="h-4 w-4" /> {label}
+            </button>
+          ))}
         </div>
 
-        <RecurringCosts entries={recurring} cards={cards} today={today} onRemove={removeEntry} onUpdateAmount={updateAmount} />
-        {today && selectedMonth && <CreditCardCosts entries={entries} cards={cards} today={today} month={selectedMonth} onMonthChange={setSelectedMonth} />}
-        <UpcomingPayments entries={entries} cards={cards} payments={upcoming} />
+        {tab === "overview" && today && (
+          <>
+            <section aria-label="Cost overview" className="grid gap-4 md:grid-cols-3">
+              <OverviewCard icon={<Repeat className="h-5 w-5" />} label="Monthly recurring" value={recurringMonthly} note={`${recurring.length} active recurring ${recurring.length === 1 ? "cost" : "costs"}`} featured />
+              <OverviewCard icon={<CreditCardIcon className="h-5 w-5" />} label={`Cards · ${currentMonth ? monthName(currentMonth) : "This month"}`} value={currentCardTotal} note={`${cards.length} ${cards.length === 1 ? "card" : "cards"} being tracked`} />
+              <OverviewCard icon={<Receipt className="h-5 w-5" />} label="Due in the next 30 days" value={next30.reduce((sum, payment) => sum + payment.amount, 0)} note={`${next30.length} scheduled ${next30.length === 1 ? "payment" : "payments"}`} />
+            </section>
+            <IncomeSection entries={entries} cards={cards} today={today} onAdd={addEntry} onRemove={removeEntry} />
+          </>
+        )}
+
+        {tab === "cards" && (
+          <>
+            {today && selectedMonth && <CreditCardCosts entries={entries} cards={cards} today={today} month={selectedMonth} onMonthChange={setSelectedMonth} />}
+            <div className="mt-8"><CardManager cards={cards} onAdd={addCard} onRemove={removeCard} /></div>
+          </>
+        )}
+
+        {tab === "costs" && (
+          <>
+            <ExpenseForm cards={cards} today={today} onAdd={addEntry} onAddCard={addCard} />
+            <RecurringCosts entries={recurring} cards={cards} today={today} onRemove={removeEntry} onUpdateAmount={updateAmount} />
+            <UpcomingPayments entries={entries} cards={cards} payments={upcoming} />
+          </>
+        )}
+
+        {tab === "savings" && today && <SavingsSection entries={entries} today={today} onAdd={addEntry} onRemove={removeEntry} />}
 
         <footer className="mt-10 flex flex-col gap-2 border-t py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <p>Your costs are saved on this device.</p>
@@ -400,7 +425,7 @@ function CardManager({ cards, onAdd, onRemove }: { cards: CreditCard[]; onAdd: (
 
 function RecurringCosts({ entries, cards, today, onRemove, onUpdateAmount }: { entries: Entry[]; cards: CreditCard[]; today: string; onRemove: (id: string) => void; onUpdateAmount: (id: string) => void }) {
   return (
-    <section className="mt-10 rounded-2xl border bg-card p-6 sm:p-7">
+    <section className="mt-8 rounded-2xl border bg-card p-6 sm:p-7">
       <SectionTitle eyebrow="On repeat" title="Recurring costs" description="Your subscriptions and regular bills, normalized to a monthly average." />
       {!entries.length ? <EmptyState icon={<Repeat className="h-6 w-6" />} text="No recurring costs yet. Tick “Recurring cost” when adding an expense." /> : (
         <ul className="mt-6 divide-y">
@@ -438,58 +463,268 @@ function RecurringCosts({ entries, cards, today, onRemove, onUpdateAmount }: { e
 
 function CreditCardCosts({ entries, cards, today, month, onMonthChange }: { entries: Entry[]; cards: CreditCard[]; today: string; month: string; onMonthChange: (month: string) => void }) {
   const range = useMemo(() => monthRange(month), [month]);
+  const [filter, setFilter] = useState("all");
+  const perCard = cards.map((card) => {
+    const charges = chargesForCard(entries, card, range.from, range.to);
+    return { card, charges, total: charges.reduce((sum, charge) => sum + charge.amount, 0) };
+  });
+  const grandTotal = perCard.reduce((sum, item) => sum + item.total, 0);
+  const selected = perCard.find((item) => item.card.id === filter);
+  const shown = selected ? [selected] : perCard;
+  const charges = shown.flatMap((item) => item.charges.map((charge) => ({ ...charge, card: item.card }))).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const total = selected ? selected.total : grandTotal;
+  const nextBill = selected ? billForPurchase(selected.card, today) : null;
   return (
-    <section className="mt-10">
+    <section>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <SectionTitle eyebrow="By billing cycle" title="Costs per credit card" description="Each purchase and installment appears in the month its bill is due." />
+        <SectionTitle eyebrow="By billing cycle" title="Costs per credit card" description="See all cards together or pick one. Charges appear in the month the bill is due." />
         <div className="flex items-center gap-2 self-start rounded-full border bg-card p-1 sm:self-auto">
           <Button variant="ghost" size="icon" aria-label="Previous month" onClick={() => onMonthChange(shiftMonth(month, -1))}><ChevronLeft className="h-4 w-4" /></Button>
           <span className="min-w-36 text-center text-sm font-medium">{monthName(month)}</span>
           <Button variant="ghost" size="icon" aria-label="Next month" onClick={() => onMonthChange(shiftMonth(month, 1))}><ChevronRight className="h-4 w-4" /></Button>
         </div>
       </div>
-      {!cards.length ? <div className="mt-6 rounded-2xl border bg-card"><EmptyState icon={<CreditCardIcon className="h-6 w-6" />} text="Add a credit card to see its monthly bill here." /></div> : (
-        <div className="mt-6 grid items-start gap-5 lg:grid-cols-2">
-          {cards.map((card) => {
-            const charges = chargesForCard(entries, card, range.from, range.to);
-            const total = charges.reduce((sum, charge) => sum + charge.amount, 0);
-            const nextBill = billForPurchase(card, today);
-            return (
-              <article key={card.id} className="overflow-hidden rounded-2xl border bg-card">
-                <header className="bg-primary p-6 text-primary-foreground">
-                  <div className="flex items-start justify-between gap-4">
-                    <div><p className="font-display text-2xl">{card.nickname}</p><p className="mt-1 text-xs text-primary-foreground/70">Closes day {card.closingDay} · Payment due day {card.dueDay}</p></div>
-                    <CreditCardIcon className="h-7 w-7 text-primary-foreground/70" />
-                  </div>
-                  <p className="mt-7 text-xs uppercase tracking-[0.18em] text-primary-foreground/70">{monthName(month)} bill</p>
-                  <p className="mt-1 font-display text-4xl">{brl(total)}</p>
-                  <p className="mt-3 text-xs text-primary-foreground/70">Next closing: {fmtShortDate(nextBill.closingDate)} · Next due: {fmtShortDate(nextBill.dueDate)}</p>
-                </header>
-                <div className="p-5">
-                  {!charges.length ? <p className="py-5 text-center text-sm text-muted-foreground">No charges in this bill.</p> : (
-                    <ul className="divide-y">
-                      {charges.map((charge) => (
-                        <li key={`${charge.entryId}-${charge.purchaseDate}-${charge.installment}`} className="flex items-start justify-between gap-4 py-3">
-                          <div>
-                            <p className="text-sm font-medium">{charge.name}</p>
-                            <p className="mt-1 text-xs text-muted-foreground">Due {fmtShortDate(charge.dueDate)} · Purchased {fmtShortDate(charge.purchaseDate)}</p>
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {charge.installments > 1 && <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">Installment {charge.installment} of {charge.installments}</span>}
-                              {charge.recurring && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] text-accent-foreground">Recurring</span>}
-                            </div>
-                          </div>
-                          <span className="shrink-0 font-mono text-sm">{brl(charge.amount)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+      {!cards.length ? <div className="mt-6 rounded-2xl border bg-card"><EmptyState icon={<CreditCardIcon className="h-6 w-6" />} text="Add a credit card below to see its monthly bill here." /></div> : (
+        <>
+          <div className="mt-6 flex flex-wrap gap-2">
+            {[{ id: "all", label: "All cards" }, ...cards.map((card) => ({ id: card.id, label: card.nickname }))].map((option) => (
+              <button key={option.id} onClick={() => setFilter(option.id)} aria-pressed={filter === option.id} className={`rounded-full border px-4 py-1.5 text-sm transition ${filter === option.id ? "bg-foreground text-background" : "bg-card text-muted-foreground hover:text-foreground"}`}>{option.label}</button>
+            ))}
+          </div>
+          <article className="mt-5 overflow-hidden rounded-2xl border bg-card">
+            <header className="bg-primary p-6 text-primary-foreground">
+              <p className="text-xs uppercase tracking-[0.18em] text-primary-foreground/70">{selected ? selected.card.nickname : "All cards"} · {monthName(month)} bill</p>
+              <p className="mt-1 font-display text-4xl">{brl(total)}</p>
+              {selected && nextBill ? (
+                <p className="mt-3 text-xs text-primary-foreground/70">Closes day {selected.card.closingDay} · Due day {selected.card.dueDay} · Next closing {fmtShortDate(nextBill.closingDate)} · Next due {fmtShortDate(nextBill.dueDate)}</p>
+              ) : (
+                <div className="mt-5 grid gap-2">
+                  {perCard.map((item) => (
+                    <div key={item.card.id} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3 text-xs">
+                      <span className="truncate">{item.card.nickname}</span>
+                      <span className="h-2 overflow-hidden rounded-full bg-primary-foreground/20"><span className="block h-full rounded-full bg-primary-foreground" style={{ width: `${grandTotal ? (item.total / grandTotal) * 100 : 0}%` }} /></span>
+                      <span className="font-mono">{brl(item.total)}</span>
+                    </div>
+                  ))}
                 </div>
-              </article>
-            );
-          })}
-        </div>
+              )}
+            </header>
+            <div className="p-5">
+              {!charges.length ? <p className="py-5 text-center text-sm text-muted-foreground">No charges in this bill.</p> : (
+                <ul className="divide-y">
+                  {charges.map((charge) => (
+                    <li key={`${charge.card.id}-${charge.entryId}-${charge.purchaseDate}-${charge.installment}`} className="flex items-start justify-between gap-4 py-3">
+                      <div>
+                        <p className="text-sm font-medium">{charge.name}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{selected ? "" : `${charge.card.nickname} · `}Due {fmtShortDate(charge.dueDate)} · Purchased {fmtShortDate(charge.purchaseDate)}</p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {charge.installments > 1 && <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">Installment {charge.installment} of {charge.installments}</span>}
+                          {charge.recurring && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] text-accent-foreground">Recurring</span>}
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-sm">{brl(charge.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </article>
+        </>
       )}
     </section>
+  );
+}
+
+const periodLabel = { weekly: "Next 7 days", biweekly: "Next 2 weeks", monthly: "Next month" } as const;
+
+function IncomeSection({ entries, cards, today, onAdd, onRemove }: { entries: Entry[]; cards: CreditCard[]; today: string; onAdd: (entry: Entry) => void; onRemove: (id: string) => void }) {
+  const [period, setPeriod] = useState<Exclude<Frequency, "once">>("monthly");
+  const [name, setName] = useState("Salary");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState("");
+  const [frequency, setFrequency] = useState<Frequency>("monthly");
+  const incomes = entries.filter((entry) => entry.kind === "income");
+  const range = periodRange(today, period);
+  const flow = cashFlow(entries, cards, range.from, range.to);
+  const timeline = [
+    ...incomes.flatMap((entry) => occurrences(entry, range.from, range.to)).map((o) => ({ key: `i-${o.entryId}-${o.date}`, date: o.date, name: o.name, amount: o.amount, income: true })),
+    ...flow.schedule.map((p, index) => ({ key: `p-${p.entryId}-${p.date}-${index}`, date: p.date, name: p.name, amount: p.amount, income: false })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || (a.income ? -1 : 1));
+  let balance = 0;
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const value = Number.parseFloat(amount.replace(",", ".")) || 0;
+    if (!name.trim() || value <= 0) return;
+    onAdd({ id: crypto.randomUUID(), kind: "income", name: name.trim(), amount: value, date: date || today, frequency });
+    setAmount("");
+  };
+
+  return (
+    <div className="mt-8 grid items-start gap-6 lg:grid-cols-[0.85fr_1.15fr]">
+      <section className="rounded-2xl border bg-card p-6 sm:p-7">
+        <SectionTitle eyebrow="Money in" title="Income" description="When you get paid and how much." />
+        <form className="mt-6 grid gap-3" onSubmit={submit}>
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Name
+            <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} required />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Amount
+              <input className={inputClass} inputMode="decimal" placeholder="R$ 0,00" value={amount} onChange={(event) => setAmount(event.target.value)} required />
+            </label>
+            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Pay date
+              <input className={inputClass} type="date" value={date || today} onChange={(event) => setDate(event.target.value)} required />
+            </label>
+          </div>
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Repeats
+            <select className={inputClass} value={frequency} onChange={(event) => setFrequency(event.target.value as Frequency)}>
+              {(Object.keys(freqLabel) as Frequency[]).map((f) => <option key={f} value={f}>{freqLabel[f]}</option>)}
+            </select>
+          </label>
+          <Button type="submit" className="w-full"><Plus className="h-4 w-4" /> Add income</Button>
+        </form>
+        {incomes.length > 0 && (
+          <ul className="mt-6 divide-y border-t">
+            {incomes.map((entry) => (
+              <li key={entry.id} className="flex items-center gap-3 py-3">
+                <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{entry.name}</p><p className="text-xs text-muted-foreground">{freqLabel[entry.frequency]} · from {fmtDate(entry.date)}</p></div>
+                <span className="font-mono text-sm text-income">{brl(entry.amount)}</span>
+                <Button variant="ghost" size="icon" aria-label={`Remove ${entry.name}`} onClick={() => onRemove(entry.id)}><Trash2 className="h-4 w-4" /></Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-2xl border bg-card p-6 sm:p-7">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <SectionTitle eyebrow="Left over" title="What’s free to spend" description={`${fmtDate(range.from)} – ${fmtDate(range.to)}`} />
+          <div className="flex gap-1 rounded-full border p-1">
+            {(["weekly", "biweekly", "monthly"] as const).map((p) => (
+              <button key={p} onClick={() => setPeriod(p)} aria-pressed={period === p} className={`rounded-full px-3 py-1.5 text-xs font-medium ${period === p ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{periodLabel[p]}</button>
+            ))}
+          </div>
+        </div>
+        <dl className="mt-6 grid gap-2 font-mono text-sm">
+          <div className="flex justify-between"><dt className="text-muted-foreground">Income</dt><dd className="text-income">+ {brl(flow.income)}</dd></div>
+          <div className="flex justify-between"><dt className="text-muted-foreground">Card bills & costs</dt><dd className="text-expense">− {brl(flow.costs)}</dd></div>
+          <div className="flex justify-between"><dt className="text-muted-foreground">Savings</dt><dd className="text-expense">− {brl(flow.savings)}</dd></div>
+          <div className="mt-2 flex items-end justify-between border-t pt-3"><dt className="font-sans font-medium">Left over</dt><dd className={`font-display text-4xl ${flow.left < 0 ? "text-expense" : "text-foreground"}`}>{brl(flow.left)}</dd></div>
+        </dl>
+        {timeline.length > 0 && (
+          <ul className="mt-6 divide-y border-t">
+            {timeline.map((item) => {
+              balance += item.income ? item.amount : -item.amount;
+              return (
+                <li key={item.key} className="flex items-center gap-3 py-3 text-sm">
+                  <time className="w-24 shrink-0 text-xs text-muted-foreground">{fmtShortDate(item.date)}</time>
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  <span className={`font-mono ${item.income ? "text-income" : "text-expense"}`}>{item.income ? "+" : "−"}{brl(item.amount)}</span>
+                  <span className="hidden w-28 text-right font-mono text-xs text-muted-foreground sm:block">{brl(balance)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function SavingsSection({ entries, today, onAdd, onRemove }: { entries: Entry[]; today: string; onAdd: (entry: Entry) => void; onRemove: (id: string) => void }) {
+  const [goal, setGoal] = useState("");
+  const [target, setTarget] = useState("");
+  const [start, setStart] = useState("");
+  const [mode, setMode] = useState<"date" | "duration">("date");
+  const [deadline, setDeadline] = useState("");
+  const [count, setCount] = useState("6");
+  const [unit, setUnit] = useState<DurationUnit>("months");
+  const [added, setAdded] = useState("");
+  const first = start || today;
+  const amount = Number.parseFloat(target.replace(",", ".")) || 0;
+  const end = mode === "date" ? deadline : deadlineFromDuration(first, Number(count) || 1, unit);
+  const options = end && amount > 0 ? savingsOptions(amount, first, end) : [];
+  const plans = entries.map((entry) => ({ entry, progress: savingsProgress(entry, today) })).filter((p) => p.progress);
+
+  const add = (option: (typeof options)[number]) => {
+    const label = goal.trim() || "My goal";
+    onAdd({ id: crypto.randomUUID(), kind: "expense", name: `Savings: ${label}`, amount: option.amount, date: first, frequency: option.frequency, endDate: option.lastDate, paymentMethod: "pix", savings: { target: amount, deadline: end } });
+    setAdded(`${label} plan added.`);
+  };
+
+  return (
+    <div className="grid gap-8">
+      <section className="rounded-2xl border bg-card p-6 sm:p-7">
+        <SectionTitle eyebrow="Plan ahead" title="Savings" description="Pick a goal and we’ll show how much to put aside." />
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">What are you saving for?
+            <input className={inputClass} placeholder="Wedding, car, travel…" value={goal} onChange={(event) => { setGoal(event.target.value); setAdded(""); }} />
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">How much in total?
+            <input className={inputClass} inputMode="decimal" placeholder="R$ 3.500,00" value={target} onChange={(event) => setTarget(event.target.value)} />
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Start saving on
+            <input className={inputClass} type="date" value={first} onChange={(event) => setStart(event.target.value)} />
+          </label>
+          <div className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+            <div className="flex gap-1">
+              {(["date", "duration"] as const).map((m) => (
+                <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m} className={`rounded-full px-3 py-1 ${mode === m ? "bg-primary text-primary-foreground" : "bg-muted"}`}>{m === "date" ? "By a date" : "For how long"}</button>
+              ))}
+            </div>
+            {mode === "date" ? (
+              <input className={inputClass} type="date" aria-label="Date you want it by" min={first} value={deadline} onChange={(event) => setDeadline(event.target.value)} />
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <input className={inputClass} type="number" min="1" aria-label="How many" value={count} onChange={(event) => setCount(event.target.value)} />
+                <select className={inputClass} aria-label="Unit" value={unit} onChange={(event) => setUnit(event.target.value as DurationUnit)}>
+                  <option value="days">Days</option><option value="weeks">Weeks</option><option value="months">Months</option>
+                </select>
+              </div>
+            )}
+          </div>
+        </div>
+        {end && mode === "duration" && <p className="mt-3 text-xs text-muted-foreground">You’ll reach it by {fmtDate(end)}.</p>}
+        {options.length > 0 && (
+          <div className="mt-6 grid gap-4 md:grid-cols-3">
+            {options.map((option) => (
+              <article key={option.frequency} className="rounded-xl border bg-background p-5">
+                <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">{freqLabel[option.frequency]}</p>
+                <p className="mt-2 font-display text-3xl">{brl(option.amount)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{option.payments} payments · last {fmtShortDate(option.lastDate)}</p>
+                <Button className="mt-4 w-full" variant="secondary" onClick={() => add(option)}><Plus className="h-4 w-4" /> Add to plan</Button>
+              </article>
+            ))}
+          </div>
+        )}
+        {added && <p role="status" className="mt-4 text-sm text-primary">{added}</p>}
+      </section>
+
+      <section>
+        <SectionTitle eyebrow="Progress" title="Your savings goals" description="Saved so far counts payments due up to today." />
+        {!plans.length ? <div className="mt-6 rounded-2xl border bg-card"><EmptyState icon={<PiggyBank className="h-6 w-6" />} text="No savings goals yet." /></div> : (
+          <div className="mt-6 grid gap-5 md:grid-cols-2">
+            {plans.map(({ entry, progress: p }) => p && (
+              <article key={entry.id} className="rounded-2xl border bg-card p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div><p className="font-display text-2xl">{p.name.replace(/^Savings: /, "")}</p><p className="mt-1 text-xs text-muted-foreground">{brl(p.target)} by {fmtDate(p.deadline)} · {brl(p.perPayment)} {freqLabel[p.frequency].toLowerCase()}</p></div>
+                  <span className="rounded-full bg-muted px-2.5 py-1 text-[10px] text-muted-foreground">{p.done ? "Goal reached" : p.missed ? "Past your date" : "In progress"}</span>
+                </div>
+                <div className="mt-5 h-2.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${p.percent}%` }} /></div>
+                <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                  <div><p className="text-xs text-muted-foreground">Saved</p><p className="font-mono text-income">{brl(p.saved)}</p></div>
+                  <div><p className="text-xs text-muted-foreground">Left</p><p className="font-mono">{brl(p.left)}</p></div>
+                </div>
+                <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>{p.paidCount} of {p.totalPayments} payments{p.nextDate ? ` · next ${fmtShortDate(p.nextDate)}` : ""}</span>
+                  <Button variant="ghost" size="icon" aria-label={`Remove ${p.name}`} onClick={() => onRemove(entry.id)}><Trash2 className="h-4 w-4" /></Button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 

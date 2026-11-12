@@ -133,3 +133,14 @@ export function monthlyEquivalent(entry: Entry) {
   const multiplier = entry.frequency === "weekly" ? 52 / 12 : entry.frequency === "biweekly" ? 26 / 12 : 1;
   return Math.round(entry.amount * multiplier * 100) / 100;
 }
+
+/** Income minus card bills, direct costs and savings for a date range. */
+export function cashFlow(entries: Entry[], cards: CreditCard[], from: string, to: string) {
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const isSaving = (id: string) => { const e = entries.find((x) => x.id === id); return !!e && (!!e.savings || e.name.startsWith("Savings: ")); };
+  const income = round(entries.filter((e) => e.kind === "income").flatMap((e) => occurrences(e, from, to)).reduce((s, o) => s + o.amount, 0));
+  const schedule = paymentSchedule(entries, cards, from, to);
+  const savings = round(schedule.filter((p) => isSaving(p.entryId)).reduce((s, p) => s + p.amount, 0));
+  const costs = round(schedule.filter((p) => !isSaving(p.entryId)).reduce((s, p) => s + p.amount, 0));
+  return { income, costs, savings, left: round(income - costs - savings), schedule };
+}
