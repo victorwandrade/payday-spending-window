@@ -7,7 +7,7 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 // DESKTOP=1 builds a static single-page shell for the Windows program (electron/main.cjs).
-const desktop = process.env.DESKTOP === "1";
+const desktop = process.env["DESKTOP"] === "1";
 
 export default defineConfig({
   tanstackStart: {
