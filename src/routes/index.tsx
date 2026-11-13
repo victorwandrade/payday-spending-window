@@ -18,7 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, periodRange, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
+import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
   billForPurchase,
   cashFlow,
@@ -169,7 +169,7 @@ function Index() {
         </header>
 
         <div role="tablist" aria-label="Sections" className="mb-8 flex flex-wrap gap-2 border-b pb-4">
-          {([["overview", "Income & left over", TrendingUp], ["cards", "Credit cards", CreditCardIcon], ["costs", "Recurring costs", Repeat], ["savings", "Savings", PiggyBank]] as const).map(([id, label, Icon]) => (
+          {([["overview", "Salary & left over", TrendingUp], ["cards", "Credit cards", CreditCardIcon], ["costs", "Recurring costs", Repeat], ["savings", "Savings", PiggyBank]] as const).map(([id, label, Icon]) => (
             <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition ${tab === id ? "bg-primary text-primary-foreground" : "bg-card border text-muted-foreground hover:text-foreground"}`}>
               <Icon className="h-4 w-4" /> {label}
             </button>
@@ -183,7 +183,7 @@ function Index() {
               <OverviewCard icon={<CreditCardIcon className="h-5 w-5" />} label={`Cards · ${currentMonth ? monthName(currentMonth) : "This month"}`} value={currentCardTotal} note={`${cards.length} ${cards.length === 1 ? "card" : "cards"} being tracked`} />
               <OverviewCard icon={<Receipt className="h-5 w-5" />} label="Due in the next 30 days" value={next30.reduce((sum, payment) => sum + payment.amount, 0)} note={`${next30.length} scheduled ${next30.length === 1 ? "payment" : "payments"}`} />
             </section>
-            <IncomeSection entries={entries} cards={cards} today={today} onAdd={addEntry} onRemove={removeEntry} />
+            {today && <SalarySection entries={entries} cards={cards} today={today} />}
           </>
         )}
 
@@ -535,99 +535,39 @@ function CreditCardCosts({ entries, cards, today, month, onMonthChange }: { entr
   );
 }
 
-const periodLabel = { weekly: "Next 7 days", biweekly: "Next 2 weeks", monthly: "Next month" } as const;
 
-function IncomeSection({ entries, cards, today, onAdd, onRemove }: { entries: Entry[]; cards: CreditCard[]; today: string; onAdd: (entry: Entry) => void; onRemove: (id: string) => void }) {
-  const [period, setPeriod] = useState<Exclude<Frequency, "once">>("monthly");
-  const [name, setName] = useState("Salary");
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState("");
-  const [frequency, setFrequency] = useState<Frequency>("monthly");
-  const incomes = entries.filter((entry) => entry.kind === "income");
-  const range = periodRange(today, period);
-  const flow = cashFlow(entries, cards, range.from, range.to);
-  const timeline = [
-    ...incomes.flatMap((entry) => occurrences(entry, range.from, range.to)).map((o) => ({ key: `i-${o.entryId}-${o.date}`, date: o.date, name: o.name, amount: o.amount, income: true })),
-    ...flow.schedule.map((p, index) => ({ key: `p-${p.entryId}-${p.date}-${index}`, date: p.date, name: p.name, amount: p.amount, income: false })),
-  ].sort((a, b) => a.date.localeCompare(b.date) || (a.income ? -1 : 1));
-  let balance = 0;
+const SALARY_KEY = "saldo-salary";
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
-    const value = Number.parseFloat(amount.replace(",", ".")) || 0;
-    if (!name.trim() || value <= 0) return;
-    onAdd({ id: crypto.randomUUID(), kind: "income", name: name.trim(), amount: value, date: date || today, frequency });
-    setAmount("");
-  };
+function SalarySection({ entries, cards, today }: { entries: Entry[]; cards: CreditCard[]; today: string }) {
+  const [salary, setSalary] = useState("");
+  const [month, setMonth] = useState(today.slice(0, 7));
+  useEffect(() => { setSalary(localStorage.getItem(SALARY_KEY) ?? ""); }, []);
+  const saveSalary = (value: string) => { setSalary(value); localStorage.setItem(SALARY_KEY, value); };
+  const pay = Number.parseFloat(salary.replace(/\./g, "").replace(",", ".")) || 0;
+  const range = monthRange(month);
+  const flow = cashFlow(entries.filter((e) => e.kind !== "income"), cards, range.from, range.to);
+  const left = Math.round((pay - flow.costs - flow.savings) * 100) / 100;
 
   return (
-    <div className="mt-8 grid items-start gap-6 lg:grid-cols-[0.85fr_1.15fr]">
-      <section className="rounded-2xl border bg-card p-6 sm:p-7">
-        <SectionTitle eyebrow="Money in" title="Income" description="When you get paid and how much." />
-        <form className="mt-6 grid gap-3" onSubmit={submit}>
-          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Name
-            <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} required />
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Amount
-              <input className={inputClass} inputMode="decimal" placeholder="R$ 0,00" value={amount} onChange={(event) => setAmount(event.target.value)} required />
-            </label>
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Pay date
-              <input className={inputClass} type="date" value={date || today} onChange={(event) => setDate(event.target.value)} required />
-            </label>
-          </div>
-          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Repeats
-            <select className={inputClass} value={frequency} onChange={(event) => setFrequency(event.target.value as Frequency)}>
-              {(Object.keys(freqLabel) as Frequency[]).map((f) => <option key={f} value={f}>{freqLabel[f]}</option>)}
-            </select>
-          </label>
-          <Button type="submit" className="w-full"><Plus className="h-4 w-4" /> Add income</Button>
-        </form>
-        {incomes.length > 0 && (
-          <ul className="mt-6 divide-y border-t">
-            {incomes.map((entry) => (
-              <li key={entry.id} className="flex items-center gap-3 py-3">
-                <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{entry.name}</p><p className="text-xs text-muted-foreground">{freqLabel[entry.frequency]} · from {fmtDate(entry.date)}</p></div>
-                <span className="font-mono text-sm text-income">{brl(entry.amount)}</span>
-                <Button variant="ghost" size="icon" aria-label={`Remove ${entry.name}`} onClick={() => onRemove(entry.id)}><Trash2 className="h-4 w-4" /></Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="rounded-2xl border bg-card p-6 sm:p-7">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <SectionTitle eyebrow="Left over" title="What’s free to spend" description={`${fmtDate(range.from)} – ${fmtDate(range.to)}`} />
-          <div className="flex gap-1 rounded-full border p-1">
-            {(["weekly", "biweekly", "monthly"] as const).map((p) => (
-              <button key={p} onClick={() => setPeriod(p)} aria-pressed={period === p} className={`rounded-full px-3 py-1.5 text-xs font-medium ${period === p ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{periodLabel[p]}</button>
-            ))}
-          </div>
+    <section className="mt-8 rounded-2xl border bg-card p-6 sm:p-7">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <SectionTitle eyebrow="Left over" title="What’s left from your salary" description="Your monthly salary minus that month’s costs, card bills and savings." />
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="icon" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft className="h-4 w-4" /></Button>
+          <span className="w-36 text-center text-sm font-medium">{monthName(month)}</span>
+          <Button variant="outline" size="icon" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight className="h-4 w-4" /></Button>
         </div>
-        <dl className="mt-6 grid gap-2 font-mono text-sm">
-          <div className="flex justify-between"><dt className="text-muted-foreground">Income</dt><dd className="text-income">+ {brl(flow.income)}</dd></div>
-          <div className="flex justify-between"><dt className="text-muted-foreground">Card bills & costs</dt><dd className="text-expense">− {brl(flow.costs)}</dd></div>
-          <div className="flex justify-between"><dt className="text-muted-foreground">Savings</dt><dd className="text-expense">− {brl(flow.savings)}</dd></div>
-          <div className="mt-2 flex items-end justify-between border-t pt-3"><dt className="font-sans font-medium">Left over</dt><dd className={`font-display text-4xl ${flow.left < 0 ? "text-expense" : "text-foreground"}`}>{brl(flow.left)}</dd></div>
-        </dl>
-        {timeline.length > 0 && (
-          <ul className="mt-6 divide-y border-t">
-            {timeline.map((item) => {
-              balance += item.income ? item.amount : -item.amount;
-              return (
-                <li key={item.key} className="flex items-center gap-3 py-3 text-sm">
-                  <time className="w-24 shrink-0 text-xs text-muted-foreground">{fmtShortDate(item.date)}</time>
-                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                  <span className={`font-mono ${item.income ? "text-income" : "text-expense"}`}>{item.income ? "+" : "−"}{brl(item.amount)}</span>
-                  <span className="hidden w-28 text-right font-mono text-xs text-muted-foreground sm:block">{brl(balance)}</span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-    </div>
+      </div>
+      <label className="mt-6 grid max-w-xs gap-1.5 text-xs font-medium text-muted-foreground">Monthly salary (saved automatically)
+        <input className={inputClass} inputMode="decimal" placeholder="R$ 0,00" value={salary} onChange={(event) => saveSalary(event.target.value)} />
+      </label>
+      <dl className="mt-6 grid gap-2 font-mono text-sm">
+        <div className="flex justify-between"><dt className="text-muted-foreground">Salary</dt><dd className="text-income">+ {brl(pay)}</dd></div>
+        <div className="flex justify-between"><dt className="text-muted-foreground">Card bills & costs</dt><dd className="text-expense">− {brl(flow.costs)}</dd></div>
+        <div className="flex justify-between"><dt className="text-muted-foreground">Savings</dt><dd className="text-expense">− {brl(flow.savings)}</dd></div>
+        <div className="mt-2 flex items-end justify-between border-t pt-3"><dt className="font-sans font-medium">Left over</dt><dd className={`font-display text-4xl ${left < 0 ? "text-expense" : "text-foreground"}`}>{brl(left)}</dd></div>
+      </dl>
+    </section>
   );
 }
 
