@@ -124,6 +124,12 @@ function Index() {
     }
     setCards((current) => current.filter((card) => card.id !== id));
   };
+  const [confirmClear, setConfirmClear] = useState(false);
+  const clearAll = () => {
+    [ENTRY_KEY, CARD_KEY, LEGACY_KEY, SALARY_KEY].forEach((key) => localStorage.removeItem(key));
+    setEntries([]); setCards([]); setConfirmClear(false);
+    window.location.reload();
+  };
   const advance = (id: string, installment: number, date: string, discount: number) =>
     setEntries((current) => current.map((item) => item.id === id ? { ...item, advances: { ...item.advances, [String(installment)]: { date, discount } } } : item));
   const updateAmount = (id: string) => {
@@ -206,7 +212,18 @@ function Index() {
         {tab === "savings" && today && <SavingsSection entries={entries} today={today} onAdd={addEntry} onRemove={removeEntry} />}
 
         <footer className="mt-10 flex flex-col gap-2 border-t py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <p>Your costs are saved on this device.</p>
+          <div className="flex items-center gap-3">
+            <p>Your costs are saved on this device.</p>
+            {confirmClear ? (
+              <span className="flex items-center gap-2">
+                <span className="text-destructive">Delete all cards, costs, savings and salary?</span>
+                <Button size="sm" variant="destructive" onClick={clearAll}>Yes, clear everything</Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmClear(false)}>Cancel</Button>
+              </span>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setConfirmClear(true)}><Trash2 className="h-4 w-4" /> Clear everything</Button>
+            )}
+          </div>
           <p>Card purchases appear in the bill where their payment is due.</p>
         </footer>
       </div>
