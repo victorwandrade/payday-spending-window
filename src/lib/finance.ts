@@ -15,6 +15,12 @@ export interface Entry {
   paymentMethod?: PaymentMethod; // legacy entries default to Pix
   cardId?: string; // required when paymentMethod is "card"
   installments?: number; // number of monthly card bills; defaults to 1
+  advances?: Record<string, InstallmentAdvance>; // installment number -> early payment
+}
+
+export interface InstallmentAdvance {
+  date: string; // day the installment was paid early
+  discount: number; // reais taken off that installment
 }
 
 export interface Occurrence {

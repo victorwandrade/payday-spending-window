@@ -67,3 +67,16 @@ describe("credit card billing", () => {
     expect(monthlyEquivalent(purchase({ amount: 100, frequency: "weekly" }))).toBe(433.33);
   });
 });
+
+describe("advancing installments", () => {
+  it("advancing installment 3 of 3 on Dec 1 with R$ 30 discount bills 303.33 on Dec 28", () => {
+    const e = purchase({ installments: 3, advances: { "3": { date: "2026-12-01", discount: 30 } } });
+    const charges = cardCharges(e, card, "2026-11-01", "2027-02-28");
+    expect(charges.map((c) => [c.installment, c.dueDate, c.amount])).toEqual([[1, "2026-11-28", 333.34], [2, "2026-12-28", 333.33], [3, "2026-12-28", 303.33]]);
+  });
+  it("next statement on Nov 22 (after closing day 20) is the one due Nov 28", async () => {
+    const { nextStatementDue } = await import("@/lib/cards");
+    expect(nextStatementDue(card, "2026-11-22")).toBe("2026-11-28");
+    expect(nextStatementDue(card, "2026-11-29")).toBe("2026-12-28");
+  });
+});

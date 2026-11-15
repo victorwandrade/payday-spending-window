@@ -25,6 +25,8 @@ import {
   cardCharges,
   chargesForCard,
   monthlyEquivalent,
+  nextStatementDue,
+  remainingInstallments,
   paymentSchedule,
   type CreditCard,
 } from "@/lib/cards";
@@ -104,12 +106,8 @@ function Index() {
 
   const [tab, setTab] = useState<"overview" | "cards" | "costs" | "savings">("overview");
   const recurring = entries.filter((entry) => entry.kind === "expense" && entry.frequency !== "once" && !isSavingsEntry(entry));
-  const recurringMonthly = recurring.reduce((sum, entry) => sum + monthlyEquivalent(entry), 0);
-  const currentMonth = today.slice(0, 7);
-  const currentRange = currentMonth ? monthRange(currentMonth) : null;
-  const currentCardTotal = currentRange
-    ? cards.reduce((sum, card) => sum + chargesForCard(entries, card, currentRange.from, currentRange.to).reduce((total, charge) => total + charge.amount, 0), 0)
-    : 0;
+  const activeRecurring = recurring.filter((entry) => !entry.endDate || !today || entry.endDate >= today);
+  const recurringMonthly = activeRecurring.reduce((sum, entry) => sum + monthlyEquivalent(entry), 0);
   const next30 = today ? paymentSchedule(entries, cards, today, addDays(today, 29)) : [];
   const upcoming = today ? paymentSchedule(entries, cards, today, addDays(today, 179)) : [];
 
@@ -126,6 +124,8 @@ function Index() {
     }
     setCards((current) => current.filter((card) => card.id !== id));
   };
+  const advance = (id: string, installment: number, date: string, discount: number) =>
+    setEntries((current) => current.map((item) => item.id === id ? { ...item, advances: { ...item.advances, [String(installment)]: { date, discount } } } : item));
   const updateAmount = (id: string) => {
     const entry = entries.find((item) => item.id === id);
     if (!entry) return;
@@ -179,8 +179,8 @@ function Index() {
         {tab === "overview" && today && (
           <>
             <section aria-label="Cost overview" className="grid gap-4 md:grid-cols-3">
-              <OverviewCard icon={<Repeat className="h-5 w-5" />} label="Monthly recurring" value={recurringMonthly} note={`${recurring.length} active recurring ${recurring.length === 1 ? "cost" : "costs"}`} featured />
-              <OverviewCard icon={<CreditCardIcon className="h-5 w-5" />} label={`Cards · ${currentMonth ? monthName(currentMonth) : "This month"}`} value={currentCardTotal} note={`${cards.length} ${cards.length === 1 ? "card" : "cards"} being tracked`} />
+              <RecurringTotal entries={activeRecurring} total={recurringMonthly} />
+              <NextStatement entries={entries} cards={cards} today={today} />
               <OverviewCard icon={<Receipt className="h-5 w-5" />} label="Due in the next 30 days" value={next30.reduce((sum, payment) => sum + payment.amount, 0)} note={`${next30.length} scheduled ${next30.length === 1 ? "payment" : "payments"}`} />
             </section>
             {today && <SalarySection entries={entries} cards={cards} today={today} />}
@@ -190,6 +190,7 @@ function Index() {
         {tab === "cards" && (
           <>
             {today && selectedMonth && <CreditCardCosts entries={entries} cards={cards} today={today} month={selectedMonth} onMonthChange={setSelectedMonth} />}
+            {today && <SplitPurchases entries={entries} cards={cards} today={today} onAdvance={advance} />}
             <div className="mt-8"><CardManager cards={cards} onAdd={addCard} onRemove={removeCard} /></div>
           </>
         )}
@@ -223,6 +224,120 @@ function OverviewCard({ icon, label, value, note, featured = false }: { icon: Re
       <p className="mt-5 font-display text-3xl sm:text-4xl">{brl(value)}</p>
       <p className={`mt-2 text-xs ${featured ? "text-primary-foreground/70" : "text-muted-foreground"}`}>{note}</p>
     </article>
+  );
+}
+
+function RecurringTotal({ entries, total }: { entries: Entry[]; total: number }) {
+  return (
+    <article className="rounded-2xl border bg-primary p-5 text-primary-foreground shadow-soft">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-medium uppercase tracking-[0.15em] text-primary-foreground/75">Recurring costs / month</p>
+        <Repeat className="h-5 w-5 text-primary-foreground/75" />
+      </div>
+      <p className="mt-5 font-display text-3xl sm:text-4xl">{brl(total)}</p>
+      {!entries.length ? <p className="mt-2 text-xs text-primary-foreground/70">No recurring costs yet — add one in “Recurring costs”.</p> : (
+        <ul className="mt-3 space-y-1 text-xs">
+          {entries.map((entry) => (
+            <li key={entry.id} className="flex justify-between gap-3"><span className="truncate text-primary-foreground/80">{entry.name}</span><span className="font-mono">{brl(monthlyEquivalent(entry))}</span></li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+function NextStatement({ entries, cards, today }: { entries: Entry[]; cards: CreditCard[]; today: string }) {
+  const [filter, setFilter] = useState("all");
+  const perCard = cards.map((card) => {
+    const due = nextStatementDue(card, today);
+    return { card, due, total: chargesForCard(entries, card, due, due).reduce((sum, charge) => sum + charge.amount, 0) };
+  });
+  const selected = perCard.find((item) => item.card.id === filter);
+  const total = selected ? selected.total : perCard.reduce((sum, item) => sum + item.total, 0);
+  return (
+    <article className="rounded-2xl border bg-card p-5">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-medium uppercase tracking-[0.15em] text-muted-foreground">Next statement</p>
+        <CreditCardIcon className="h-5 w-5 text-primary" />
+      </div>
+      <p className="mt-5 font-display text-3xl sm:text-4xl">{brl(total)}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{!cards.length ? "Add a card to see your next bill." : selected ? `${selected.card.nickname} · due ${fmtShortDate(selected.due)}` : `All ${cards.length} ${cards.length === 1 ? "card" : "cards"}`}</p>
+      {cards.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {[{ id: "all", label: "Total" }, ...cards.map((card) => ({ id: card.id, label: card.nickname }))].map((option) => (
+            <button key={option.id} onClick={() => setFilter(option.id)} aria-pressed={filter === option.id} className={`rounded-full border px-3 py-1 text-xs transition ${filter === option.id ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"}`}>{option.label}</button>
+          ))}
+        </div>
+      )}
+      {!selected && perCard.length > 1 && (
+        <ul className="mt-3 space-y-1 text-xs">
+          {perCard.map((item) => <li key={item.card.id} className="flex justify-between"><span className="text-muted-foreground">{item.card.nickname} · {fmtShortDate(item.due)}</span><span className="font-mono">{brl(item.total)}</span></li>)}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+function SplitPurchases({ entries, cards, today, onAdvance }: { entries: Entry[]; cards: CreditCard[]; today: string; onAdvance: (id: string, installment: number, date: string, discount: number) => void }) {
+  const [open, setOpen] = useState<{ id: string; installment: number } | null>(null);
+  const [gotDiscount, setGotDiscount] = useState<"yes" | "no" | "">("");
+  const [discount, setDiscount] = useState("");
+  const splits = entries.flatMap((entry) => {
+    const card = cards.find((item) => item.id === entry.cardId);
+    if (!card || entry.paymentMethod !== "card") return [];
+    const left = remainingInstallments(entry, card, today);
+    return left.length ? [{ entry, card, left }] : [];
+  });
+  if (!splits.length) return null;
+  const close = () => { setOpen(null); setGotDiscount(""); setDiscount(""); };
+  return (
+    <section className="mt-8 rounded-2xl border bg-card p-6 sm:p-7">
+      <SectionTitle eyebrow="Pay early" title="Split purchases" description="Advance a future installment into your next bill. You'll be asked about any discount." />
+      <ul className="mt-6 divide-y">
+        {splits.map(({ entry, card, left }) => (
+          <li key={entry.id} className="py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">{entry.name}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{card.nickname} · {left.length} of {entry.installments} installments still to come</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {left.map((charge) => (
+                  <Button key={charge.installment} size="sm" variant={open?.id === entry.id && open.installment === charge.installment ? "default" : "outline"} onClick={() => { close(); setOpen({ id: entry.id, installment: charge.installment }); }}>
+                    Advance {charge.installment}/{charge.installments} · {brl(charge.amount)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            {open?.id === entry.id && (() => {
+              const charge = left.find((c) => c.installment === open.installment)!;
+              const off = gotDiscount === "yes" ? Number.parseFloat(discount.replace(",", ".")) || 0 : 0;
+              const valid = gotDiscount === "no" || (gotDiscount === "yes" && off > 0 && off < charge.amount);
+              return (
+                <div className="mt-4 rounded-xl border bg-muted/40 p-4 text-sm">
+                  <p>Advance installment {charge.installment} of {charge.installments} ({brl(charge.amount)}, originally due {fmtShortDate(charge.dueDate)}) to the bill due {fmtShortDate(billForPurchase(card, today).dueDate)}.</p>
+                  <p className="mt-3 font-medium">Did you get a discount?</p>
+                  <div className="mt-2 flex gap-2">
+                    <Button size="sm" variant={gotDiscount === "yes" ? "default" : "outline"} onClick={() => setGotDiscount("yes")}>Yes</Button>
+                    <Button size="sm" variant={gotDiscount === "no" ? "default" : "outline"} onClick={() => setGotDiscount("no")}>No</Button>
+                  </div>
+                  {gotDiscount === "yes" && (
+                    <label className="mt-3 block">How much was the discount? (R$)
+                      <input className={inputClass + " mt-1"} inputMode="decimal" value={discount} onChange={(event) => setDiscount(event.target.value)} placeholder="0,00" autoFocus />
+                    </label>
+                  )}
+                  {valid && <p className="mt-3 text-muted-foreground">You'll pay {brl(Math.round((charge.amount - off) * 100) / 100)}{off ? `, saving ${brl(off)}` : ""}.</p>}
+                  <div className="mt-4 flex gap-2">
+                    <Button size="sm" disabled={!valid} onClick={() => { onAdvance(entry.id, charge.installment, today, off); close(); }}>Confirm advance</Button>
+                    <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
+                  </div>
+                </div>
+              );
+            })()}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -519,6 +634,7 @@ function CreditCardCosts({ entries, cards, today, month, onMonthChange }: { entr
                         <p className="mt-1 text-xs text-muted-foreground">{selected ? "" : `${charge.card.nickname} · `}Due {fmtShortDate(charge.dueDate)} · Purchased {fmtShortDate(charge.purchaseDate)}</p>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {charge.installments > 1 && <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">Installment {charge.installment} of {charge.installments}</span>}
+                          {charge.advanced && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] text-accent-foreground">Paid early{charge.advanced.discount ? ` · ${brl(charge.advanced.discount)} off` : ""}</span>}
                           {charge.recurring && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] text-accent-foreground">Recurring</span>}
                         </div>
                       </div>

@@ -16,6 +16,7 @@ export interface CardCharge {
   installment: number;
   installments: number;
   recurring: boolean;
+  advanced?: { date: string; discount: number; original: number };
 }
 
 export interface ScheduledPayment {
@@ -73,15 +74,17 @@ export function cardCharges(entry: Entry, card: CreditCard, from: string, to: st
     const firstDue = billForPurchase(card, purchase.date).dueDate;
     const amounts = installmentAmounts(purchase.amount, count);
     for (let index = 0; index < count; index++) {
-      const dueDate = toISO(addMonths(fromISO(firstDue), index));
-      if (dueDate < from) continue;
-      if (dueDate > to) break;
+      const advance = count > 1 && entry.frequency === "once" ? entry.advances?.[String(index + 1)] : undefined;
+      const dueDate = advance ? billForPurchase(card, advance.date).dueDate : toISO(addMonths(fromISO(firstDue), index));
+      const amount = advance ? Math.max(0, Math.round((amounts[index]! - advance.discount) * 100) / 100) : amounts[index]!;
+      if (dueDate < from || dueDate > to) continue;
       charges.push({
+        ...(advance ? { advanced: { date: advance.date, discount: advance.discount, original: amounts[index]! } } : {}),
         entryId: entry.id,
         name: entry.name,
         purchaseDate: purchase.date,
         dueDate,
-        amount: amounts[index]!,
+        amount,
         installment: index + 1,
         installments: count,
         recurring: entry.frequency !== "once",
@@ -143,4 +146,20 @@ export function cashFlow(entries: Entry[], cards: CreditCard[], from: string, to
   const savings = round(schedule.filter((p) => isSaving(p.entryId)).reduce((s, p) => s + p.amount, 0));
   const costs = round(schedule.filter((p) => !isSaving(p.entryId)).reduce((s, p) => s + p.amount, 0));
   return { income, costs, savings, left: round(income - costs - savings), schedule };
+}
+
+/** Due date of the next bill still to be paid (due on or after `today`). */
+export function nextStatementDue(card: CreditCard, today: string) {
+  const t = fromISO(today);
+  for (let k = -2; k <= 2; k++) {
+    const due = billForPurchase(card, toISO(dateInMonth(addMonths(new Date(t.getFullYear(), t.getMonth(), 1), k), card.closingDay - 1 || 1))).dueDate;
+    if (due >= today) return due;
+  }
+  return billForPurchase(card, today).dueDate;
+}
+
+/** Installments not yet billed or advanced, for offering early payment. */
+export function remainingInstallments(entry: Entry, card: CreditCard, today: string) {
+  if (entry.frequency !== "once" || (entry.installments ?? 1) < 2) return [];
+  return cardCharges(entry, card, "0000-01-01", "9999-12-31").filter((c) => !c.advanced && c.dueDate > nextStatementDue(card, today));
 }
