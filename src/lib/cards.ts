@@ -163,3 +163,19 @@ export function remainingInstallments(entry: Entry, card: CreditCard, today: str
   if (entry.frequency !== "once" || (entry.installments ?? 1) < 2) return [];
   return cardCharges(entry, card, "0000-01-01", "9999-12-31").filter((c) => !c.advanced && c.dueDate > nextStatementDue(card, today));
 }
+
+/** Advances the last `count` remaining installments (latest first) so they total `newTotal`. */
+export function advanceLatest(entry: Entry, card: CreditCard, today: string, count: number, newTotal: number, date = today) {
+  const chosen = remainingInstallments(entry, card, today).slice(-Math.max(0, Math.floor(count)));
+  if (!chosen.length) return entry.advances ?? {};
+  const totalCents = Math.round(chosen.reduce((s, c) => s + c.amount, 0) * 100);
+  const offCents = Math.max(0, totalCents - Math.round(newTotal * 100));
+  const advances = { ...entry.advances };
+  let given = 0;
+  chosen.forEach((c, i) => {
+    const share = i === chosen.length - 1 ? offCents - given : Math.round((offCents * Math.round(c.amount * 100)) / totalCents);
+    given += share;
+    advances[String(c.installment)] = { date, discount: share / 100 };
+  });
+  return advances;
+}

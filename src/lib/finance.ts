@@ -114,6 +114,7 @@ export function savingsOptions(target: number, start: string, deadline: string):
 export interface SavingsGoal {
   target: number;
   deadline: string; // YYYY-MM-DD, the date you need the money by
+  alreadySaved?: number; // money put aside before the plan started
 }
 
 export interface SavingsProgress {
@@ -149,7 +150,7 @@ export function savingsProgress(entry: Entry, today: string): SavingsProgress | 
   const target = entry.savings?.target ?? scheduled;
   if (target <= 0) return null;
   const paid = all.filter((o) => o.date <= today);
-  const saved = round2(paid.reduce((s, o) => s + o.amount, 0));
+  const saved = round2((entry.savings?.alreadySaved ?? 0) + paid.reduce((s, o) => s + o.amount, 0));
   const deadline = entry.savings?.deadline ?? entry.endDate ?? all[all.length - 1]!.date;
   const done = saved >= target - 0.005;
   return {

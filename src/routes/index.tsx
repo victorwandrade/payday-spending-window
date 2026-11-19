@@ -27,6 +27,7 @@ import {
   monthlyEquivalent,
   nextStatementDue,
   remainingInstallments,
+  advanceLatest,
   paymentSchedule,
   type CreditCard,
 } from "@/lib/cards";
@@ -130,8 +131,8 @@ function Index() {
     setEntries([]); setCards([]); setConfirmClear(false);
     window.location.reload();
   };
-  const advance = (id: string, installment: number, date: string, discount: number) =>
-    setEntries((current) => current.map((item) => item.id === id ? { ...item, advances: { ...item.advances, [String(installment)]: { date, discount } } } : item));
+  const advance = (id: string, advances: NonNullable<Entry["advances"]>) =>
+    setEntries((current) => current.map((item) => item.id === id ? { ...item, advances } : item));
   const updateAmount = (id: string) => {
     const entry = entries.find((item) => item.id === id);
     if (!entry) return;
@@ -295,10 +296,10 @@ function NextStatement({ entries, cards, today }: { entries: Entry[]; cards: Cre
   );
 }
 
-function SplitPurchases({ entries, cards, today, onAdvance }: { entries: Entry[]; cards: CreditCard[]; today: string; onAdvance: (id: string, installment: number, date: string, discount: number) => void }) {
-  const [open, setOpen] = useState<{ id: string; installment: number } | null>(null);
-  const [gotDiscount, setGotDiscount] = useState<"yes" | "no" | "">("");
-  const [discount, setDiscount] = useState("");
+function SplitPurchases({ entries, cards, today, onAdvance }: { entries: Entry[]; cards: CreditCard[]; today: string; onAdvance: (id: string, advances: NonNullable<Entry["advances"]>) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [count, setCount] = useState("1");
+  const [cost, setCost] = useState("");
   const splits = entries.flatMap((entry) => {
     const card = cards.find((item) => item.id === entry.cardId);
     if (!card || entry.paymentMethod !== "card") return [];
@@ -306,53 +307,45 @@ function SplitPurchases({ entries, cards, today, onAdvance }: { entries: Entry[]
     return left.length ? [{ entry, card, left }] : [];
   });
   if (!splits.length) return null;
-  const close = () => { setOpen(null); setGotDiscount(""); setDiscount(""); };
+  const close = () => { setOpen(null); setCount("1"); setCost(""); };
   return (
     <section className="mt-8 rounded-2xl border bg-card p-6 sm:p-7">
-      <SectionTitle eyebrow="Pay early" title="Split purchases" description="Advance a future installment into your next bill. You'll be asked about any discount." />
+      <SectionTitle eyebrow="Pay early" title="Split purchases" description="Advance installments into your next bill. The last ones are paid off first." />
       <ul className="mt-6 divide-y">
-        {splits.map(({ entry, card, left }) => (
+        {splits.map(({ entry, card, left }) => {
+          const n = Math.min(left.length, Math.max(1, Math.floor(Number(count) || 1)));
+          const chosen = left.slice(-n);
+          const original = Math.round(chosen.reduce((s, c) => s + c.amount, 0) * 100) / 100;
+          const typed = cost.trim() === "" ? original : Number.parseFloat(cost.replace(/\./g, "").replace(",", "."));
+          const valid = Number.isFinite(typed) && typed > 0 && typed <= original;
+          return (
           <li key={entry.id} className="py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="font-medium">{entry.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{card.nickname} · {left.length} of {entry.installments} installments still to come</p>
+                <p className="mt-1 text-xs text-muted-foreground">{card.nickname} · {left.length} of {entry.installments} installments still to come · {brl(left.reduce((s, c) => s + c.amount, 0))}</p>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {left.map((charge) => (
-                  <Button key={charge.installment} size="sm" variant={open?.id === entry.id && open.installment === charge.installment ? "default" : "outline"} onClick={() => { close(); setOpen({ id: entry.id, installment: charge.installment }); }}>
-                    Advance {charge.installment}/{charge.installments} · {brl(charge.amount)}
-                  </Button>
-                ))}
-              </div>
+              <Button size="sm" variant={open === entry.id ? "default" : "outline"} onClick={() => { close(); setOpen(entry.id); }}>Advance payment</Button>
             </div>
-            {open?.id === entry.id && (() => {
-              const charge = left.find((c) => c.installment === open.installment)!;
-              const off = gotDiscount === "yes" ? Number.parseFloat(discount.replace(",", ".")) || 0 : 0;
-              const valid = gotDiscount === "no" || (gotDiscount === "yes" && off > 0 && off < charge.amount);
-              return (
-                <div className="mt-4 rounded-xl border bg-muted/40 p-4 text-sm">
-                  <p>Advance installment {charge.installment} of {charge.installments} ({brl(charge.amount)}, originally due {fmtShortDate(charge.dueDate)}) to the bill due {fmtShortDate(billForPurchase(card, today).dueDate)}.</p>
-                  <p className="mt-3 font-medium">Did you get a discount?</p>
-                  <div className="mt-2 flex gap-2">
-                    <Button size="sm" variant={gotDiscount === "yes" ? "default" : "outline"} onClick={() => setGotDiscount("yes")}>Yes</Button>
-                    <Button size="sm" variant={gotDiscount === "no" ? "default" : "outline"} onClick={() => setGotDiscount("no")}>No</Button>
-                  </div>
-                  {gotDiscount === "yes" && (
-                    <label className="mt-3 block">How much was the discount? (R$)
-                      <input className={inputClass + " mt-1"} inputMode="decimal" value={discount} onChange={(event) => setDiscount(event.target.value)} placeholder="0,00" autoFocus />
-                    </label>
-                  )}
-                  {valid && <p className="mt-3 text-muted-foreground">You'll pay {brl(Math.round((charge.amount - off) * 100) / 100)}{off ? `, saving ${brl(off)}` : ""}.</p>}
-                  <div className="mt-4 flex gap-2">
-                    <Button size="sm" disabled={!valid} onClick={() => { onAdvance(entry.id, charge.installment, today, off); close(); }}>Confirm advance</Button>
-                    <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
-                  </div>
+            {open === entry.id && (
+              <div className="mt-4 rounded-xl border bg-muted/40 p-4 text-sm">
+                <label className="block">How many installments are you advancing? (up to {left.length})
+                  <input className={inputClass + " mt-1"} type="number" min={1} max={left.length} value={count} onChange={(event) => { setCount(event.target.value); setCost(""); }} autoFocus />
+                </label>
+                <p className="mt-2 text-xs text-muted-foreground">Installments {chosen.map((c) => c.installment).join(", ")} of {entry.installments} · originally {brl(original)}</p>
+                <label className="mt-3 block">What is the new cost for them? (R$)
+                  <input className={inputClass + " mt-1"} inputMode="decimal" value={cost} onChange={(event) => setCost(event.target.value)} placeholder={String(original).replace(".", ",")} />
+                </label>
+                {valid && <p className="mt-3 text-muted-foreground">You'll pay {brl(typed)} on the bill due {fmtShortDate(billForPurchase(card, today).dueDate)}{typed < original ? `, saving ${brl(Math.round((original - typed) * 100) / 100)}` : ""}.</p>}
+                <div className="mt-4 flex gap-2">
+                  <Button size="sm" disabled={!valid} onClick={() => { onAdvance(entry.id, advanceLatest(entry, card, today, n, typed)); close(); }}>Confirm advance</Button>
+                  <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
                 </div>
-              );
-            })()}
+              </div>
+            )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );
@@ -713,15 +706,19 @@ function SavingsSection({ entries, today, onAdd, onRemove }: { entries: Entry[];
   const [count, setCount] = useState("6");
   const [unit, setUnit] = useState<DurationUnit>("months");
   const [added, setAdded] = useState("");
+  const [hasSaved, setHasSaved] = useState(false);
+  const [savedSoFar, setSavedSoFar] = useState("");
   const first = start || today;
   const amount = Number.parseFloat(target.replace(",", ".")) || 0;
+  const already = hasSaved ? Math.min(amount, Number.parseFloat(savedSoFar.replace(",", ".")) || 0) : 0;
+  const stillNeeded = Math.round((amount - already) * 100) / 100;
   const end = mode === "date" ? deadline : deadlineFromDuration(first, Number(count) || 1, unit);
-  const options = end && amount > 0 ? savingsOptions(amount, first, end) : [];
+  const options = end && amount > 0 ? savingsOptions(stillNeeded, first, end) : [];
   const plans = entries.map((entry) => ({ entry, progress: savingsProgress(entry, today) })).filter((p) => p.progress);
 
   const add = (option: (typeof options)[number]) => {
     const label = goal.trim() || "My goal";
-    onAdd({ id: crypto.randomUUID(), kind: "expense", name: `Savings: ${label}`, amount: option.amount, date: first, frequency: option.frequency, endDate: option.lastDate, paymentMethod: "pix", savings: { target: amount, deadline: end } });
+    onAdd({ id: crypto.randomUUID(), kind: "expense", name: `Savings: ${label}`, amount: option.amount, date: first, frequency: option.frequency, endDate: option.lastDate, paymentMethod: "pix", savings: { target: amount, deadline: end, ...(already > 0 ? { alreadySaved: already } : {}) } });
     setAdded(`${label} plan added.`);
   };
 
@@ -736,6 +733,11 @@ function SavingsSection({ entries, today, onAdd, onRemove }: { entries: Entry[];
           <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">How much in total?
             <input className={inputClass} inputMode="decimal" placeholder="R$ 3.500,00" value={target} onChange={(event) => setTarget(event.target.value)} />
           </label>
+          <div className="grid gap-1.5 text-xs font-medium text-muted-foreground md:col-span-2">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={hasSaved} onChange={(event) => setHasSaved(event.target.checked)} /> I already have some money saved for this goal</label>
+            {hasSaved && <input className={inputClass} inputMode="decimal" aria-label="How much you already saved" placeholder="R$ 500,00" value={savedSoFar} onChange={(event) => setSavedSoFar(event.target.value)} />}
+            {hasSaved && already > 0 && <p>Still needed: {brl(stillNeeded)}</p>}
+          </div>
           <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Start saving on
             <input className={inputClass} type="date" value={first} onChange={(event) => setStart(event.target.value)} />
           </label>

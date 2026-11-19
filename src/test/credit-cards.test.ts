@@ -80,3 +80,13 @@ describe("advancing installments", () => {
     expect(nextStatementDue(card, "2026-11-29")).toBe("2026-12-28");
   });
 });
+
+describe("advancing several installments", () => {
+  it("advancing 2 of 3 for R$ 600 takes installments 3 and 2 with R$ 66.66 off in total", async () => {
+    const { advanceLatest } = await import("@/lib/cards");
+    const adv = advanceLatest(purchase({ installments: 3 }), card, "2026-11-22", 2, 600);
+    expect(Object.keys(adv).sort()).toEqual(["2", "3"]);
+    const charges = cardCharges(purchase({ installments: 3, advances: adv }), card, "2026-11-01", "2027-02-28");
+    expect(charges.filter((c) => c.advanced).reduce((s, c) => s + c.amount, 0)).toBeCloseTo(600, 2);
+  });
+});

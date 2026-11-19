@@ -24,3 +24,12 @@ describe("cash flow", () => {
     expect(deadlineFromDuration("2026-11-12", 90, "days")).toBe("2027-02-10");
   });
 });
+
+import { savingsProgress as sp } from "@/lib/finance";
+describe("money already saved", () => {
+  it("R$ 500 already saved counts toward a R$ 3500 goal", () => {
+    const p = sp({ id: "s", kind: "expense", name: "Savings: Trip", amount: 200, date: "2026-12-01", frequency: "monthly", endDate: "2027-12-01", savings: { target: 3500, deadline: "2027-12-01", alreadySaved: 500 } }, "2026-11-20");
+    expect(p?.saved).toBe(500);
+    expect(p?.left).toBe(3000);
+  });
+});
