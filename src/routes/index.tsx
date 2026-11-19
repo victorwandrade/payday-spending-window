@@ -18,6 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SpendingSection } from "@/components/SpendingSection";
 import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
   billForPurchase,
@@ -105,7 +106,7 @@ function Index() {
   useEffect(() => { if (loaded) localStorage.setItem(ENTRY_KEY, JSON.stringify(entries)); }, [entries, loaded]);
   useEffect(() => { if (loaded) localStorage.setItem(CARD_KEY, JSON.stringify(cards)); }, [cards, loaded]);
 
-  const [tab, setTab] = useState<"overview" | "cards" | "costs" | "savings">("overview");
+  const [tab, setTab] = useState<"overview" | "cards" | "costs" | "savings" | "spending">("overview");
   const recurring = entries.filter((entry) => entry.kind === "expense" && entry.frequency !== "once" && !isSavingsEntry(entry));
   const activeRecurring = recurring.filter((entry) => !entry.endDate || !today || entry.endDate >= today);
   const recurringMonthly = activeRecurring.reduce((sum, entry) => sum + monthlyEquivalent(entry), 0);
@@ -176,7 +177,7 @@ function Index() {
         </header>
 
         <div role="tablist" aria-label="Sections" className="mb-8 flex flex-wrap gap-2 border-b pb-4">
-          {([["overview", "Salary & left over", TrendingUp], ["cards", "Credit cards", CreditCardIcon], ["costs", "Recurring costs", Repeat], ["savings", "Savings", PiggyBank]] as const).map(([id, label, Icon]) => (
+          {([["overview", "Salary & left over", TrendingUp], ["cards", "Credit cards", CreditCardIcon], ["costs", "Recurring costs", Repeat], ["savings", "Savings", PiggyBank], ["spending", "Total expenses", Calendar]] as const).map(([id, label, Icon]) => (
             <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition ${tab === id ? "bg-primary text-primary-foreground" : "bg-card border text-muted-foreground hover:text-foreground"}`}>
               <Icon className="h-4 w-4" /> {label}
             </button>
@@ -209,6 +210,8 @@ function Index() {
             <UpcomingPayments entries={entries} cards={cards} payments={upcoming} />
           </>
         )}
+
+        {tab === "spending" && today && <SpendingSection entries={entries} cards={cards} today={today} />}
 
         {tab === "savings" && today && <SavingsSection entries={entries} today={today} onAdd={addEntry} onRemove={removeEntry} />}
 
