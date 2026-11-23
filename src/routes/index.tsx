@@ -18,6 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { SpendingSection } from "@/components/SpendingSection";
 import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
@@ -27,6 +28,7 @@ import {
   chargesForCard,
   monthlyEquivalent,
   nextStatementDue,
+  statementSavings,
   remainingInstallments,
   advanceLatest,
   paymentSchedule,
@@ -50,6 +52,7 @@ export const Route = createFileRoute("/")({
 const ENTRY_KEY = "saldo-cost-entries";
 const CARD_KEY = "saldo-credit-cards";
 const LEGACY_KEY = "saldo-entries";
+const CARD_SAVED_KEY = "saldo-card-savings";
 const inputClass = "w-full rounded-lg border bg-background px-3 py-2.5 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring";
 const freqLabel: Record<Frequency, string> = { once: "One time", weekly: "Weekly", biweekly: "Every 2 weeks", monthly: "Monthly" };
 const fmtDate = (date: string) => fromISO(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -106,6 +109,9 @@ function Index() {
   useEffect(() => { if (loaded) localStorage.setItem(ENTRY_KEY, JSON.stringify(entries)); }, [entries, loaded]);
   useEffect(() => { if (loaded) localStorage.setItem(CARD_KEY, JSON.stringify(cards)); }, [cards, loaded]);
 
+  const [cardSaved, setCardSaved] = useState<Record<string, number>>({});
+  useEffect(() => { try { setCardSaved(JSON.parse(localStorage.getItem(CARD_SAVED_KEY) || "{}")); } catch { setCardSaved({}); } }, []);
+  const saveCardSaved = (id: string, value: number) => setCardSaved((cur) => { const next = { ...cur, [id]: value }; localStorage.setItem(CARD_SAVED_KEY, JSON.stringify(next)); return next; });
   const [tab, setTab] = useState<"overview" | "cards" | "costs" | "savings" | "spending">("overview");
   const recurring = entries.filter((entry) => entry.kind === "expense" && entry.frequency !== "once" && !isSavingsEntry(entry));
   const activeRecurring = recurring.filter((entry) => !entry.endDate || !today || entry.endDate >= today);
@@ -128,7 +134,7 @@ function Index() {
   };
   const [confirmClear, setConfirmClear] = useState(false);
   const clearAll = () => {
-    [ENTRY_KEY, CARD_KEY, LEGACY_KEY, SALARY_KEY].forEach((key) => localStorage.removeItem(key));
+    [ENTRY_KEY, CARD_KEY, LEGACY_KEY, SALARY_KEY, CARD_SAVED_KEY].forEach((key) => localStorage.removeItem(key));
     setEntries([]); setCards([]); setConfirmClear(false);
     window.location.reload();
   };
@@ -188,7 +194,7 @@ function Index() {
           <>
             <section aria-label="Cost overview" className="grid gap-4 md:grid-cols-3">
               <RecurringTotal entries={activeRecurring} total={recurringMonthly} />
-              <NextStatement entries={entries} cards={cards} today={today} />
+              <NextStatement entries={entries} cards={cards} today={today} saved={cardSaved} />
               <OverviewCard icon={<Receipt className="h-5 w-5" />} label="Due in the next 30 days" value={next30.reduce((sum, payment) => sum + payment.amount, 0)} note={`${next30.length} scheduled ${next30.length === 1 ? "payment" : "payments"}`} />
             </section>
             {today && <SalarySection entries={entries} cards={cards} today={today} />}
@@ -213,6 +219,7 @@ function Index() {
 
         {tab === "spending" && today && <SpendingSection entries={entries} cards={cards} today={today} />}
 
+        {tab === "savings" && today && <CardSavings entries={entries} cards={cards} today={today} saved={cardSaved} onSave={saveCardSaved} />}
         {tab === "savings" && today && <SavingsSection entries={entries} today={today} onAdd={addEntry} onRemove={removeEntry} />}
 
         <footer className="mt-10 flex flex-col gap-2 border-t py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
@@ -267,14 +274,16 @@ function RecurringTotal({ entries, total }: { entries: Entry[]; total: number })
   );
 }
 
-function NextStatement({ entries, cards, today }: { entries: Entry[]; cards: CreditCard[]; today: string }) {
+function NextStatement({ entries, cards, today, saved }: { entries: Entry[]; cards: CreditCard[]; today: string; saved: Record<string, number> }) {
   const [filter, setFilter] = useState("all");
   const perCard = cards.map((card) => {
     const due = nextStatementDue(card, today);
-    return { card, due, total: chargesForCard(entries, card, due, due).reduce((sum, charge) => sum + charge.amount, 0) };
+    const next = statementSavings(entries, card, today, saved[card.id] ?? 0, 1)[0];
+    return { card, due, total: chargesForCard(entries, card, due, due).reduce((sum, charge) => sum + charge.amount, 0), left: next?.left ?? 0 };
   });
   const selected = perCard.find((item) => item.card.id === filter);
   const total = selected ? selected.total : perCard.reduce((sum, item) => sum + item.total, 0);
+  const left = selected ? selected.left : perCard.reduce((sum, item) => sum + item.left, 0);
   return (
     <article className="rounded-2xl border bg-card p-5">
       <div className="flex items-center justify-between">
@@ -282,6 +291,7 @@ function NextStatement({ entries, cards, today }: { entries: Entry[]; cards: Cre
         <CreditCardIcon className="h-5 w-5 text-primary" />
       </div>
       <p className="mt-5 font-display text-3xl sm:text-4xl">{brl(total)}</p>
+      {cards.length > 0 && <p className="mt-1 text-sm"><span className="text-muted-foreground">Still to save: </span><span className={`font-mono font-medium ${left > 0 ? "text-expense" : "text-income"}`}>{brl(left)}</span></p>}
       <p className="mt-2 text-xs text-muted-foreground">{!cards.length ? "Add a card to see your next bill." : selected ? `${selected.card.nickname} · due ${fmtShortDate(selected.due)}` : `All ${cards.length} ${cards.length === 1 ? "card" : "cards"}`}</p>
       {cards.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -696,6 +706,48 @@ function SalarySection({ entries, cards, today }: { entries: Entry[]; cards: Cre
         <div className="flex justify-between"><dt className="text-muted-foreground">Savings</dt><dd className="text-expense">− {brl(flow.savings)}</dd></div>
         <div className="mt-2 flex items-end justify-between border-t pt-3"><dt className="font-sans font-medium">Left over</dt><dd className={`font-display text-4xl ${left < 0 ? "text-expense" : "text-foreground"}`}>{brl(left)}</dd></div>
       </dl>
+    </section>
+  );
+}
+
+function CardSavings({ entries, cards, today, saved, onSave }: { entries: Entry[]; cards: CreditCard[]; today: string; saved: Record<string, number>; onSave: (id: string, value: number) => void }) {
+  const [open, setOpen] = useState("");
+  if (!cards.length) return null;
+  return (
+    <section className="mb-10">
+      <SectionTitle eyebrow="Credit card savings" title="Money set aside for your bills" description="Each card has a goal equal to its next statement. Money you've saved covers the next bill first, then the ones after it." />
+      <div className="grid gap-4 md:grid-cols-2">
+        {cards.map((card) => {
+          const have = saved[card.id] ?? 0;
+          const list = statementSavings(entries, card, today, have);
+          const next = list[0];
+          const owed = list.reduce((s, x) => s + x.total, 0);
+          const owedLeft = list.reduce((s, x) => s + x.left, 0);
+          const pct = next && next.total > 0 ? Math.min(100, (next.saved / next.total) * 100) : 100;
+          return (
+            <article key={card.id} className="rounded-2xl border bg-card p-5">
+              <p className="font-display text-lg">{card.nickname} next statement payment</p>
+              {next && <p className="text-xs text-muted-foreground">Due {fmtShortDate(next.due)}</p>}
+              <div className="mt-4 grid grid-cols-3 gap-2 text-sm">
+                <div><p className="text-xs text-muted-foreground">Statement</p><p className="font-mono">{brl(next?.total ?? 0)}</p></div>
+                <div><p className="text-xs text-muted-foreground">Saved</p><p className="font-mono text-income">{brl(next?.saved ?? 0)}</p></div>
+                <div><p className="text-xs text-muted-foreground">Still to save</p><p className="font-mono text-expense">{brl(next?.left ?? 0)}</p></div>
+              </div>
+              <div className="mt-3 h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
+              <label className="mt-4 block text-xs text-muted-foreground">Money I already have saved for this card
+                <Input className="mt-1" inputMode="decimal" defaultValue={have ? String(have).replace(".", ",") : ""} placeholder="0,00" onChange={(ev) => onSave(card.id, Number.parseFloat(ev.target.value.replace(/\./g, "").replace(",", ".")) || 0)} />
+              </label>
+              <p className="mt-4 text-sm">Owed on the next 12 statements: <span className="font-mono">{brl(owed)}</span> · still to save <span className="font-mono text-expense">{brl(owedLeft)}</span></p>
+              <button className="mt-2 text-xs text-primary underline" onClick={() => setOpen(open === card.id ? "" : card.id)}>{open === card.id ? "Hide" : "Show"} future statements</button>
+              {open === card.id && (
+                <ul className="mt-2 space-y-1 text-xs">
+                  {list.map((x) => <li key={x.due} className="flex justify-between gap-3"><span className="text-muted-foreground">{fmtShortDate(x.due)}</span><span className="font-mono">{brl(x.total)} · to save {brl(x.left)}</span></li>)}
+                </ul>
+              )}
+            </article>
+          );
+        })}
+      </div>
     </section>
   );
 }

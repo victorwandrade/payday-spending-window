@@ -179,3 +179,16 @@ export function advanceLatest(entry: Entry, card: CreditCard, today: string, cou
   });
   return advances;
 }
+
+/** Upcoming card statements (next first) with how much is still to save; money saved covers the next bill first. */
+export function statementSavings(entries: Entry[], card: CreditCard, today: string, saved: number, count = 12) {
+  const first = fromISO(nextStatementDue(card, today));
+  let rest = Math.max(0, saved);
+  return Array.from({ length: count }, (_, i) => {
+    const due = toISO(dateInMonth(addMonths(first, i), card.dueDay));
+    const total = Math.round(chargesForCard(entries, card, due, due).reduce((s, c) => s + c.amount, 0) * 100) / 100;
+    const covered = Math.min(rest, total);
+    rest = Math.round((rest - covered) * 100) / 100;
+    return { due, total, saved: covered, left: Math.round((total - covered) * 100) / 100 };
+  });
+}
