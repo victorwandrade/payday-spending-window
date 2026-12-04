@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SpendingSection } from "@/components/SpendingSection";
+import { CostList } from "@/components/CostList";
 import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
   billForPurchase,
@@ -212,7 +213,7 @@ function Index() {
         {tab === "costs" && (
           <>
             <ExpenseForm cards={cards} today={today} onAdd={addEntry} onAddCard={addCard} />
-            <RecurringCosts entries={recurring} cards={cards} today={today} onRemove={removeEntry} onUpdateAmount={updateAmount} />
+            <CostList entries={entries} cards={cards} onRemove={removeEntry} onSave={(e) => setEntries((current) => current.map((item) => item.id === e.id ? e : item))} />
             <UpcomingPayments entries={entries} cards={cards} payments={upcoming} />
           </>
         )}
