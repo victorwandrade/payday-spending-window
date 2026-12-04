@@ -735,9 +735,7 @@ function CardSavings({ entries, cards, today, saved, onSave }: { entries: Entry[
                 <div><p className="text-xs text-muted-foreground">Still to save</p><p className="font-mono text-expense">{brl(next?.left ?? 0)}</p></div>
               </div>
               <div className="mt-3 h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
-              <label className="mt-4 block text-xs text-muted-foreground">Money I already have saved for this card
-                <Input className="mt-1" inputMode="decimal" defaultValue={have ? String(have).replace(".", ",") : ""} placeholder="0,00" onChange={(ev) => onSave(card.id, Number.parseFloat(ev.target.value.replace(/\./g, "").replace(",", ".")) || 0)} />
-              </label>
+              <SavedAmountForm have={have} onSave={(v) => onSave(card.id, v)} />
               <p className="mt-4 text-sm">Owed on the next 12 statements: <span className="font-mono">{brl(owed)}</span> · still to save <span className="font-mono text-expense">{brl(owedLeft)}</span></p>
               <button className="mt-2 text-xs text-primary underline" onClick={() => setOpen(open === card.id ? "" : card.id)}>{open === card.id ? "Hide" : "Show"} future statements</button>
               {open === card.id && (
@@ -750,6 +748,28 @@ function CardSavings({ entries, cards, today, saved, onSave }: { entries: Entry[
         })}
       </div>
     </section>
+  );
+}
+
+function SavedAmountForm({ have, onSave }: { have: number; onSave: (value: number) => void }) {
+  const [value, setValue] = useState(have ? String(have).replace(".", ",") : "");
+  const [done, setDone] = useState(false);
+  const submit = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const raw = value.trim();
+    const n = Number.parseFloat(raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw) || 0;
+    onSave(Math.max(0, Math.round(n * 100) / 100));
+    setDone(true);
+  };
+  return (
+    <form className="mt-4" onSubmit={submit}>
+      <label className="block text-xs text-muted-foreground" htmlFor="card-saved">Money I already have saved for this card</label>
+      <div className="mt-1 flex gap-2">
+        <Input id="card-saved" inputMode="decimal" value={value} placeholder="0,00" onChange={(ev) => { setValue(ev.target.value); setDone(false); }} />
+        <Button type="submit">Save</Button>
+      </div>
+      {done && <p className="mt-1 text-xs text-income">Saved: {brl(have)}</p>}
+    </form>
   );
 }
 
