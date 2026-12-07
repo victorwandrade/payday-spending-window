@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   ArrowRight,
   Banknote,
@@ -112,7 +112,11 @@ function Index() {
 
   const [cardSaved, setCardSaved] = useState<Record<string, number>>({});
   useEffect(() => { try { setCardSaved(JSON.parse(localStorage.getItem(CARD_SAVED_KEY) || "{}")); } catch { setCardSaved({}); } }, []);
-  const saveCardSaved = (id: string, value: number) => setCardSaved((cur) => { const next = { ...cur, [id]: value }; localStorage.setItem(CARD_SAVED_KEY, JSON.stringify(next)); return next; });
+  const saveCardSaved = (id: string, value: number) => {
+    const next = { ...cardSaved, [id]: value };
+    localStorage.setItem(CARD_SAVED_KEY, JSON.stringify(next));
+    setCardSaved(next);
+  };
   const [tab, setTab] = useState<"overview" | "cards" | "costs" | "savings" | "spending">("overview");
   const recurring = entries.filter((entry) => entry.kind === "expense" && entry.frequency !== "once" && !isSavingsEntry(entry));
   const activeRecurring = recurring.filter((entry) => !entry.endDate || !today || entry.endDate >= today);
@@ -752,6 +756,7 @@ function CardSavings({ entries, cards, today, saved, onSave }: { entries: Entry[
 }
 
 function SavedAmountForm({ have, onSave }: { have: number; onSave: (value: number) => void }) {
+  const inputId = useId();
   const [value, setValue] = useState(have ? String(have).replace(".", ",") : "");
   const [done, setDone] = useState(false);
   const submit = (ev: React.FormEvent) => {
@@ -763,9 +768,9 @@ function SavedAmountForm({ have, onSave }: { have: number; onSave: (value: numbe
   };
   return (
     <form className="mt-4" onSubmit={submit}>
-      <label className="block text-xs text-muted-foreground" htmlFor="card-saved">Money I already have saved for this card</label>
+      <label className="block text-xs text-muted-foreground" htmlFor={inputId}>Money I already have saved for this card</label>
       <div className="mt-1 flex gap-2">
-        <Input id="card-saved" inputMode="decimal" value={value} placeholder="0,00" onChange={(ev) => { setValue(ev.target.value); setDone(false); }} />
+        <Input id={inputId} inputMode="decimal" value={value} placeholder="0,00" onChange={(ev) => { setValue(ev.target.value); setDone(false); }} />
         <Button type="submit">Save</Button>
       </div>
       {done && <p className="mt-1 text-xs text-income">Saved: {brl(have)}</p>}
