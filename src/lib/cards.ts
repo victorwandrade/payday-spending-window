@@ -149,7 +149,14 @@ export function cashFlow(entries: Entry[], cards: CreditCard[], from: string, to
 }
 
 /** Due date of the next bill still to be paid (due on or after `today`). */
-export function nextStatementDue(card: CreditCard, today: string) {
+export function nextStatementDue(card: CreditCard, today: string, paidDates: string[] = []): string {
+  if (paidDates.length) {
+    const first = fromISO(nextStatementDue(card, today));
+    for (let i = 0; i <= paidDates.length; i++) {
+      const due = toISO(dateInMonth(addMonths(first, i), card.dueDay));
+      if (!paidDates.includes(due)) return due;
+    }
+  }
   const t = fromISO(today);
   for (let k = -2; k <= 2; k++) {
     const due = billForPurchase(card, toISO(dateInMonth(addMonths(new Date(t.getFullYear(), t.getMonth(), 1), k), card.closingDay - 1 || 1))).dueDate;
@@ -181,14 +188,29 @@ export function advanceLatest(entry: Entry, card: CreditCard, today: string, cou
 }
 
 /** Upcoming card statements (next first) with how much is still to save; money saved covers the next bill first. */
-export function statementSavings(entries: Entry[], card: CreditCard, today: string, saved: number, count = 12) {
-  const first = fromISO(nextStatementDue(card, today));
+export function statementSavings(entries: Entry[], card: CreditCard, today: string, saved: number, count = 12, paidDates: string[] = []) {
+  const first = fromISO(nextStatementDue(card, today, paidDates));
   let rest = Math.max(0, saved);
-  return Array.from({ length: count }, (_, i) => {
-    const due = toISO(dateInMonth(addMonths(first, i), card.dueDay));
+  return Array.from({ length: count + paidDates.length }, (_, i) => toISO(dateInMonth(addMonths(first, i), card.dueDay)))
+    .filter((due) => !paidDates.includes(due)).slice(0, count).map((due) => {
     const total = Math.round(chargesForCard(entries, card, due, due).reduce((s, c) => s + c.amount, 0) * 100) / 100;
     const covered = Math.min(rest, total);
     rest = Math.round((rest - covered) * 100) / 100;
     return { due, total, saved: covered, left: Math.round((total - covered) * 100) / 100 };
   });
+}
+
+export interface PaidStatement { total: number; savedUsed: number }
+export type PaidStatements = Record<string, Record<string, PaidStatement>>;
+
+/** Paid bills remain in spending history, but are no longer upcoming payments. */
+export function unpaidPayments(schedule: ScheduledPayment[], paid: PaidStatements) {
+  return schedule.filter((payment) => !payment.cardId || !paid[payment.cardId]?.[payment.date]);
+}
+
+/** Uses reserved money once, retaining any excess for the following bills. */
+export function payStatement(entries: Entry[], card: CreditCard, due: string, saved: number) {
+  const total = Math.round(chargesForCard(entries, card, due, due).reduce((sum, charge) => sum + charge.amount, 0) * 100) / 100;
+  const savedUsed = Math.min(Math.max(0, saved), total);
+  return { payment: { total, savedUsed }, remainingSaved: Math.round((saved - savedUsed) * 100) / 100 };
 }

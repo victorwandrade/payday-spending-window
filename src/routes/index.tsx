@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SpendingSection } from "@/components/SpendingSection";
+import { StatementPaymentControls } from "@/components/StatementPaymentControls";
 import { CostList } from "@/components/CostList";
 import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
@@ -30,6 +31,9 @@ import {
   monthlyEquivalent,
   nextStatementDue,
   statementSavings,
+  payStatement,
+  unpaidPayments,
+  type PaidStatements,
   remainingInstallments,
   advanceLatest,
   paymentSchedule,
@@ -54,6 +58,7 @@ const ENTRY_KEY = "saldo-cost-entries";
 const CARD_KEY = "saldo-credit-cards";
 const LEGACY_KEY = "saldo-entries";
 const CARD_SAVED_KEY = "saldo-card-savings";
+const CARD_BILLING_KEY = "saldo-card-billing";
 const inputClass = "w-full rounded-lg border bg-background px-3 py-2.5 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring";
 const freqLabel: Record<Frequency, string> = { once: "One time", weekly: "Weekly", biweekly: "Every 2 weeks", monthly: "Monthly" };
 const fmtDate = (date: string) => fromISO(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -111,18 +116,42 @@ function Index() {
   useEffect(() => { if (loaded) localStorage.setItem(CARD_KEY, JSON.stringify(cards)); }, [cards, loaded]);
 
   const [cardSaved, setCardSaved] = useState<Record<string, number>>({});
-  useEffect(() => { try { setCardSaved(JSON.parse(localStorage.getItem(CARD_SAVED_KEY) || "{}")); } catch { setCardSaved({}); } }, []);
-  const saveCardSaved = (id: string, value: number) => {
-    const next = { ...cardSaved, [id]: value };
-    localStorage.setItem(CARD_SAVED_KEY, JSON.stringify(next));
-    setCardSaved(next);
+  const [paid, setPaid] = useState<PaidStatements>({});
+  useEffect(() => {
+    try {
+      const billing = localStorage.getItem(CARD_BILLING_KEY);
+      if (billing) {
+        const state = JSON.parse(billing);
+        setCardSaved(state.saved ?? {}); setPaid(state.paid ?? {});
+      } else setCardSaved(JSON.parse(localStorage.getItem(CARD_SAVED_KEY) || "{}"));
+    } catch { setCardSaved({}); setPaid({}); }
+  }, []);
+  const persistBilling = (saved: Record<string, number>, payments: PaidStatements) => {
+    localStorage.setItem(CARD_BILLING_KEY, JSON.stringify({ saved, paid: payments }));
+    setCardSaved(saved); setPaid(payments);
+  };
+  const saveCardSaved = (id: string, value: number) => persistBilling({ ...cardSaved, [id]: value }, paid);
+  const markPaid = (card: CreditCard, due: string) => {
+    if (paid[card.id]?.[due]) return;
+    const result = payStatement(entries, card, due, cardSaved[card.id] ?? 0);
+    try {
+      persistBilling({ ...cardSaved, [card.id]: result.remainingSaved }, { ...paid, [card.id]: { ...paid[card.id], [due]: result.payment } });
+    } catch { window.alert("Could not save the payment. Please try again. Your statement has not been marked paid."); }
+  };
+  const undoPaid = (card: CreditCard, due: string) => {
+    const payment = paid[card.id]?.[due];
+    if (!payment) return;
+    const remaining = { ...paid[card.id] }; delete remaining[due];
+    try {
+      persistBilling({ ...cardSaved, [card.id]: Math.round(((cardSaved[card.id] ?? 0) + payment.savedUsed) * 100) / 100 }, { ...paid, [card.id]: remaining });
+    } catch { window.alert("Could not undo the payment. Please try again."); }
   };
   const [tab, setTab] = useState<"overview" | "cards" | "costs" | "savings" | "spending">("overview");
   const recurring = entries.filter((entry) => entry.kind === "expense" && entry.frequency !== "once" && !isSavingsEntry(entry));
   const activeRecurring = recurring.filter((entry) => !entry.endDate || !today || entry.endDate >= today);
   const recurringMonthly = activeRecurring.reduce((sum, entry) => sum + monthlyEquivalent(entry), 0);
-  const next30 = today ? paymentSchedule(entries, cards, today, addDays(today, 29)) : [];
-  const upcoming = today ? paymentSchedule(entries, cards, today, addDays(today, 179)) : [];
+  const next30 = today ? unpaidPayments(paymentSchedule(entries, cards, today, addDays(today, 29)), paid) : [];
+  const upcoming = today ? unpaidPayments(paymentSchedule(entries, cards, today, addDays(today, 179)), paid) : [];
 
   const addEntry = (entry: Entry) => setEntries((current) => [...current, entry]);
   const addCard = (card: CreditCard) => {
@@ -139,7 +168,7 @@ function Index() {
   };
   const [confirmClear, setConfirmClear] = useState(false);
   const clearAll = () => {
-    [ENTRY_KEY, CARD_KEY, LEGACY_KEY, SALARY_KEY, CARD_SAVED_KEY].forEach((key) => localStorage.removeItem(key));
+    [ENTRY_KEY, CARD_KEY, LEGACY_KEY, SALARY_KEY, CARD_SAVED_KEY, CARD_BILLING_KEY].forEach((key) => localStorage.removeItem(key));
     setEntries([]); setCards([]); setConfirmClear(false);
     window.location.reload();
   };
@@ -199,7 +228,7 @@ function Index() {
           <>
             <section aria-label="Cost overview" className="grid gap-4 md:grid-cols-3">
               <RecurringTotal entries={activeRecurring} total={recurringMonthly} />
-              <NextStatement entries={entries} cards={cards} today={today} saved={cardSaved} />
+              <NextStatement entries={entries} cards={cards} today={today} saved={cardSaved} paid={paid} onPaid={markPaid} onUndo={undoPaid} />
               <OverviewCard icon={<Receipt className="h-5 w-5" />} label="Due in the next 30 days" value={next30.reduce((sum, payment) => sum + payment.amount, 0)} note={`${next30.length} scheduled ${next30.length === 1 ? "payment" : "payments"}`} />
             </section>
             {today && <SalarySection entries={entries} cards={cards} today={today} />}
@@ -224,7 +253,7 @@ function Index() {
 
         {tab === "spending" && today && <SpendingSection entries={entries} cards={cards} today={today} />}
 
-        {tab === "savings" && today && <CardSavings entries={entries} cards={cards} today={today} saved={cardSaved} onSave={saveCardSaved} />}
+        {tab === "savings" && today && <CardSavings entries={entries} cards={cards} today={today} saved={cardSaved} onSave={saveCardSaved} paid={paid} onPaid={markPaid} onUndo={undoPaid} />}
         {tab === "savings" && today && <SavingsSection entries={entries} today={today} onAdd={addEntry} onRemove={removeEntry} />}
 
         <footer className="mt-10 flex flex-col gap-2 border-t py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
@@ -279,11 +308,11 @@ function RecurringTotal({ entries, total }: { entries: Entry[]; total: number })
   );
 }
 
-function NextStatement({ entries, cards, today, saved }: { entries: Entry[]; cards: CreditCard[]; today: string; saved: Record<string, number> }) {
+function NextStatement({ entries, cards, today, saved, paid, onPaid, onUndo }: { entries: Entry[]; cards: CreditCard[]; today: string; saved: Record<string, number> } & PaymentProps) {
   const [filter, setFilter] = useState("all");
   const perCard = cards.map((card) => {
-    const due = nextStatementDue(card, today);
-    const next = statementSavings(entries, card, today, saved[card.id] ?? 0, 1)[0];
+    const due = nextStatementDue(card, today, Object.keys(paid[card.id] ?? {}));
+    const next = statementSavings(entries, card, today, saved[card.id] ?? 0, 1, Object.keys(paid[card.id] ?? {}))[0];
     return { card, due, total: chargesForCard(entries, card, due, due).reduce((sum, charge) => sum + charge.amount, 0), left: next?.left ?? 0 };
   });
   const selected = perCard.find((item) => item.card.id === filter);
@@ -310,6 +339,7 @@ function NextStatement({ entries, cards, today, saved }: { entries: Entry[]; car
           {perCard.map((item) => <li key={item.card.id} className="flex justify-between"><span className="text-muted-foreground">{item.card.nickname} · {fmtShortDate(item.due)}</span><span className="font-mono">{brl(item.total)}</span></li>)}
         </ul>
       )}
+      {(selected ? [selected] : perCard).map((item) => <StatementPaymentControls key={item.card.id} card={item.card} due={item.due} entries={entries} saved={saved[item.card.id] ?? 0} paid={paid[item.card.id] ?? {}} onPaid={onPaid} onUndo={onUndo} />)}
     </article>
   );
 }
@@ -715,7 +745,9 @@ function SalarySection({ entries, cards, today }: { entries: Entry[]; cards: Cre
   );
 }
 
-function CardSavings({ entries, cards, today, saved, onSave }: { entries: Entry[]; cards: CreditCard[]; today: string; saved: Record<string, number>; onSave: (id: string, value: number) => void }) {
+type PaymentProps = { paid: PaidStatements; onPaid: (card: CreditCard, due: string) => void; onUndo: (card: CreditCard, due: string) => void };
+
+function CardSavings({ entries, cards, today, saved, onSave, paid, onPaid, onUndo }: { entries: Entry[]; cards: CreditCard[]; today: string; saved: Record<string, number>; onSave: (id: string, value: number) => void } & PaymentProps) {
   const [open, setOpen] = useState("");
   if (!cards.length) return null;
   return (
@@ -724,7 +756,7 @@ function CardSavings({ entries, cards, today, saved, onSave }: { entries: Entry[
       <div className="grid gap-4 md:grid-cols-2">
         {cards.map((card) => {
           const have = saved[card.id] ?? 0;
-          const list = statementSavings(entries, card, today, have);
+          const list = statementSavings(entries, card, today, have, 12, Object.keys(paid[card.id] ?? {}));
           const next = list[0];
           const owed = list.reduce((s, x) => s + x.total, 0);
           const owedLeft = list.reduce((s, x) => s + x.left, 0);
@@ -739,7 +771,8 @@ function CardSavings({ entries, cards, today, saved, onSave }: { entries: Entry[
                 <div><p className="text-xs text-muted-foreground">Still to save</p><p className="font-mono text-expense">{brl(next?.left ?? 0)}</p></div>
               </div>
               <div className="mt-3 h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
-              <SavedAmountForm have={have} onSave={(v) => onSave(card.id, v)} />
+              <SavedAmountForm key={have} have={have} onSave={(v) => onSave(card.id, v)} />
+              {next && <StatementPaymentControls card={card} due={next.due} entries={entries} saved={have} paid={paid[card.id] ?? {}} onPaid={onPaid} onUndo={onUndo} />}
               <p className="mt-4 text-sm">Owed on the next 12 statements: <span className="font-mono">{brl(owed)}</span> · still to save <span className="font-mono text-expense">{brl(owedLeft)}</span></p>
               <button className="mt-2 text-xs text-primary underline" onClick={() => setOpen(open === card.id ? "" : card.id)}>{open === card.id ? "Hide" : "Show"} future statements</button>
               {open === card.id && (
