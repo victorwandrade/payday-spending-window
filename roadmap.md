@@ -1,2 +1,2 @@
 # Current work
-All paid-statement tasks are complete. Calculation tests and browser checks passed, including reopening, undo, and a statement paid yesterday.
+Credit-card savings tasks are complete. All 42 tests passed; browser checks verified weekly/biweekly calculations, excess reserves after reopening, and invalid-date feedback.

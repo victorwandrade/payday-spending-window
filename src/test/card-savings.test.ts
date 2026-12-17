@@ -1,11 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { nextStatementDue, payStatement, paymentSchedule, statementSavings, unpaidPayments, type CreditCard } from "@/lib/cards";
+import { nextStatementDue, payStatement, paymentSchedule, statementFunding, statementSavings, unpaidPayments, type CreditCard } from "@/lib/cards";
 import type { Entry } from "@/lib/finance";
 
 const card: CreditCard = { id: "nu", nickname: "Nubank", closingDay: 20, dueDay: 28 };
 const e: Entry = { id: "a", kind: "expense", name: "Rent", amount: 2000, date: "2026-11-01", frequency: "monthly", paymentMethod: "card", cardId: "nu" };
 
 describe("credit card savings", () => {
+  it("shows reserves above the current statement", () => {
+    const plan = statementFunding(2000, 2500, "2026-12-21", "2027-01-11");
+    expect(plan).toEqual({ remaining: 0, excess: 500, options: [] });
+  });
+  it("saves 3482.15 over four Mondays from Dec 21 through Jan 11", () => {
+    const plan = statementFunding(3482.15, 0, "2026-12-21", "2027-01-11");
+    expect(plan.options.map((option) => [option.frequency, option.payments, option.amount])).toEqual([["weekly", 4, 870.54], ["biweekly", 2, 1741.08]]);
+  });
+  it("subtracts saved money before calculating contributions", () => {
+    const plan = statementFunding(3482.15, 1900, "2026-12-21", "2027-01-11");
+    expect(plan.remaining).toBe(1582.15);
+    expect(plan.options[0]?.amount).toBe(395.54);
+  });
+  it("does not offer a plan when the deadline precedes the start", () => {
+    expect(statementFunding(2000, 0, "2027-01-11", "2026-12-21").options).toEqual([]);
+  });
   it("paid card bills leave upcoming payments but remain in spending history and do not hide Pix costs", () => {
     const pix: Entry = { ...e, id: "pix", paymentMethod: "pix", date: "2026-11-28", frequency: "once", amount: 100 };
     const history = paymentSchedule([e, pix], [card], "2026-11-01", "2026-12-31");

@@ -1,4 +1,4 @@
-import { fromISO, occurrences, toISO, type Entry } from "@/lib/finance";
+import { fromISO, occurrences, savingsOptions, toISO, type Entry } from "@/lib/finance";
 
 export interface CreditCard {
   id: string;
@@ -201,6 +201,14 @@ export function statementSavings(entries: Entry[], card: CreditCard, today: stri
 }
 
 export interface PaidStatement { total: number; savedUsed: number }
+/** Plans only the unfunded part of a statement, including deposits on both chosen dates. */
+export function statementFunding(total: number, saved: number, start: string, deadline: string) {
+  const remaining = Math.max(0, Math.round((total - saved) * 100) / 100);
+  const excess = Math.max(0, Math.round((saved - total) * 100) / 100);
+  const options = start && deadline && start <= deadline ? savingsOptions(remaining, start, deadline).filter((option) => option.frequency !== "monthly") : [];
+  return { remaining, excess, options };
+}
+
 export type PaidStatements = Record<string, Record<string, PaidStatement>>;
 
 /** Paid bills remain in spending history, but are no longer upcoming payments. */

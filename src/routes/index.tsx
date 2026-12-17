@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SpendingSection } from "@/components/SpendingSection";
 import { StatementPaymentControls } from "@/components/StatementPaymentControls";
+import { StatementSavingsPlanner } from "@/components/StatementSavingsPlanner";
 import { CostList } from "@/components/CostList";
 import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
@@ -772,6 +773,7 @@ function CardSavings({ entries, cards, today, saved, onSave, paid, onPaid, onUnd
               </div>
               <div className="mt-3 h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
               <SavedAmountForm key={have} have={have} onSave={(v) => onSave(card.id, v)} />
+              {next && <StatementSavingsPlanner key={next.due} total={next.total} saved={have} today={today} due={next.due} />}
               {next && <StatementPaymentControls card={card} due={next.due} entries={entries} saved={have} paid={paid[card.id] ?? {}} onPaid={onPaid} onUndo={onUndo} />}
               <p className="mt-4 text-sm">Owed on the next 12 statements: <span className="font-mono">{brl(owed)}</span> · still to save <span className="font-mono text-expense">{brl(owedLeft)}</span></p>
               <button className="mt-2 text-xs text-primary underline" onClick={() => setOpen(open === card.id ? "" : card.id)}>{open === card.id ? "Hide" : "Show"} future statements</button>
