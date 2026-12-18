@@ -22,6 +22,8 @@ import { Input } from "@/components/ui/input";
 import { SpendingSection } from "@/components/SpendingSection";
 import { StatementPaymentControls } from "@/components/StatementPaymentControls";
 import { StatementSavingsPlanner } from "@/components/StatementSavingsPlanner";
+import { WeeklySalaryPlan } from "@/components/WeeklySalaryPlan";
+import { CARD_PLAN_KEY, WEEKLY_PLAN_KEY, type CardFundingPlan, type CardFundingPlans } from "@/lib/weekly-plan";
 import { CostList } from "@/components/CostList";
 import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
@@ -118,6 +120,16 @@ function Index() {
 
   const [cardSaved, setCardSaved] = useState<Record<string, number>>({});
   const [paid, setPaid] = useState<PaidStatements>({});
+  const [fundingPlans, setFundingPlans] = useState<CardFundingPlans>({});
+  useEffect(() => {
+    try { setFundingPlans(JSON.parse(localStorage.getItem(CARD_PLAN_KEY) ?? "{}")); } catch { setFundingPlans({}); }
+  }, []);
+  const saveFundingPlan = (id: string, plan: CardFundingPlan | null) => {
+    const updated = { ...fundingPlans };
+    if (plan) updated[id] = plan; else delete updated[id];
+    localStorage.setItem(CARD_PLAN_KEY, JSON.stringify(updated));
+    setFundingPlans(updated);
+  };
   useEffect(() => {
     try {
       const billing = localStorage.getItem(CARD_BILLING_KEY);
@@ -169,7 +181,7 @@ function Index() {
   };
   const [confirmClear, setConfirmClear] = useState(false);
   const clearAll = () => {
-    [ENTRY_KEY, CARD_KEY, LEGACY_KEY, SALARY_KEY, CARD_SAVED_KEY, CARD_BILLING_KEY].forEach((key) => localStorage.removeItem(key));
+    [ENTRY_KEY, CARD_KEY, LEGACY_KEY, SALARY_KEY, CARD_SAVED_KEY, CARD_BILLING_KEY, WEEKLY_PLAN_KEY, CARD_PLAN_KEY].forEach((key) => localStorage.removeItem(key));
     setEntries([]); setCards([]); setConfirmClear(false);
     window.location.reload();
   };
@@ -232,7 +244,8 @@ function Index() {
               <NextStatement entries={entries} cards={cards} today={today} saved={cardSaved} paid={paid} onPaid={markPaid} onUndo={undoPaid} />
               <OverviewCard icon={<Receipt className="h-5 w-5" />} label="Due in the next 30 days" value={next30.reduce((sum, payment) => sum + payment.amount, 0)} note={`${next30.length} scheduled ${next30.length === 1 ? "payment" : "payments"}`} />
             </section>
-            {today && <SalarySection entries={entries} cards={cards} today={today} />}
+            <WeeklySalaryPlan entries={entries} cards={cards} today={today} saved={cardSaved} paid={paid} plans={fundingPlans} />
+            <details className="mt-6"><summary className="cursor-pointer text-sm font-medium">Monthly salary overview</summary><SalarySection entries={entries} cards={cards} today={today} /></details>
           </>
         )}
 
@@ -254,7 +267,7 @@ function Index() {
 
         {tab === "spending" && today && <SpendingSection entries={entries} cards={cards} today={today} />}
 
-        {tab === "savings" && today && <CardSavings entries={entries} cards={cards} today={today} saved={cardSaved} onSave={saveCardSaved} paid={paid} onPaid={markPaid} onUndo={undoPaid} />}
+        {tab === "savings" && today && <CardSavings entries={entries} cards={cards} today={today} saved={cardSaved} onSave={saveCardSaved} paid={paid} onPaid={markPaid} onUndo={undoPaid} plans={fundingPlans} onPlanSave={saveFundingPlan} />}
         {tab === "savings" && today && <SavingsSection entries={entries} today={today} onAdd={addEntry} onRemove={removeEntry} />}
 
         <footer className="mt-10 flex flex-col gap-2 border-t py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
@@ -748,7 +761,7 @@ function SalarySection({ entries, cards, today }: { entries: Entry[]; cards: Cre
 
 type PaymentProps = { paid: PaidStatements; onPaid: (card: CreditCard, due: string) => void; onUndo: (card: CreditCard, due: string) => void };
 
-function CardSavings({ entries, cards, today, saved, onSave, paid, onPaid, onUndo }: { entries: Entry[]; cards: CreditCard[]; today: string; saved: Record<string, number>; onSave: (id: string, value: number) => void } & PaymentProps) {
+function CardSavings({ entries, cards, today, saved, onSave, paid, onPaid, onUndo, plans, onPlanSave }: { entries: Entry[]; cards: CreditCard[]; today: string; saved: Record<string, number>; onSave: (id: string, value: number) => void; plans: CardFundingPlans; onPlanSave: (id: string, plan: CardFundingPlan | null) => void } & PaymentProps) {
   const [open, setOpen] = useState("");
   if (!cards.length) return null;
   return (
@@ -773,7 +786,7 @@ function CardSavings({ entries, cards, today, saved, onSave, paid, onPaid, onUnd
               </div>
               <div className="mt-3 h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
               <SavedAmountForm key={have} have={have} onSave={(v) => onSave(card.id, v)} />
-              {next && <StatementSavingsPlanner key={next.due} total={next.total} saved={have} today={today} due={next.due} />}
+              {next && <StatementSavingsPlanner key={next.due} total={next.total} saved={have} today={today} due={next.due} plan={plans[card.id]} onSave={(plan) => onPlanSave(card.id, plan)} />}
               {next && <StatementPaymentControls card={card} due={next.due} entries={entries} saved={have} paid={paid[card.id] ?? {}} onPaid={onPaid} onUndo={onUndo} />}
               <p className="mt-4 text-sm">Owed on the next 12 statements: <span className="font-mono">{brl(owed)}</span> · still to save <span className="font-mono text-expense">{brl(owedLeft)}</span></p>
               <button className="mt-2 text-xs text-primary underline" onClick={() => setOpen(open === card.id ? "" : card.id)}>{open === card.id ? "Hide" : "Show"} future statements</button>
