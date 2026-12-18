@@ -75,7 +75,7 @@ export function cardCharges(entry: Entry, card: CreditCard, from: string, to: st
     const amounts = installmentAmounts(purchase.amount, count);
     for (let index = 0; index < count; index++) {
       const advance = count > 1 && entry.frequency === "once" ? entry.advances?.[String(index + 1)] : undefined;
-      const dueDate = advance ? billForPurchase(card, advance.date).dueDate : toISO(addMonths(fromISO(firstDue), index));
+      const dueDate = advance ? billForPurchase(card, advance.date).dueDate : toISO(dateInMonth(addMonths(fromISO(firstDue), index), card.dueDay));
       const amount = advance ? Math.max(0, Math.round((amounts[index]! - advance.discount) * 100) / 100) : amounts[index]!;
       if (dueDate < from || dueDate > to) continue;
       charges.push({
@@ -150,19 +150,15 @@ export function cashFlow(entries: Entry[], cards: CreditCard[], from: string, to
 
 /** Due date of the next bill still to be paid (due on or after `today`). */
 export function nextStatementDue(card: CreditCard, today: string, paidDates: string[] = []): string {
-  if (paidDates.length) {
-    const first = fromISO(nextStatementDue(card, today));
-    for (let i = 0; i <= paidDates.length; i++) {
-      const due = toISO(dateInMonth(addMonths(first, i), card.dueDay));
-      if (!paidDates.includes(due)) return due;
-    }
-  }
   const t = fromISO(today);
-  for (let k = -2; k <= 2; k++) {
-    const due = billForPurchase(card, toISO(dateInMonth(addMonths(new Date(t.getFullYear(), t.getMonth(), 1), k), card.closingDay - 1 || 1))).dueDate;
-    if (due >= today) return due;
+  // Every card has one due date per calendar month. Clamp independently so
+  // February/30-day months never change the configured day in later months.
+  for (let i = 0; i <= paidDates.length + 1; i++) {
+    const month = new Date(t.getFullYear(), t.getMonth() + i, 1);
+    const due = toISO(dateInMonth(month, card.dueDay));
+    if (due >= today && !paidDates.includes(due)) return due;
   }
-  return billForPurchase(card, today).dueDate;
+  throw new Error("Could not find an unpaid statement date");
 }
 
 /** Installments not yet billed or advanced, for offering early payment. */
