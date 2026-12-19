@@ -13,7 +13,7 @@ function serve() {
     http.createServer((req, res) => {
       const url = decodeURIComponent((req.url || "/").split("?")[0]);
       let file = path.join(ROOT, url);
-      if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(ROOT, "_shell.html");
+      if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(ROOT, "index.html");
       res.setHeader("Content-Type", TYPES[path.extname(file)] || "application/octet-stream");
       fs.createReadStream(file).pipe(res);
     }).listen(PORT, "127.0.0.1", resolve);

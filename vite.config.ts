@@ -6,7 +6,7 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
-// DESKTOP=1 builds a static single-page shell for the Windows program (electron/main.cjs).
+// DESKTOP=1 prerenders the home page for the offline Windows program.
 const desktop = process.env["DESKTOP"] === "1";
 
 export default defineConfig({
@@ -14,6 +14,6 @@ export default defineConfig({
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
-    ...(desktop ? { spa: { enabled: true } } : {}),
+    ...(desktop ? { pages: [{ path: "/" }], prerender: { enabled: true, autoStaticPathsDiscovery: false } } : {}),
   },
 });
