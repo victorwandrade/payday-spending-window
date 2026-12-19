@@ -1,3 +1,4 @@
+import { migrateStoredMoney } from "@/lib/money";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,8 @@ export function WeeklySalaryPlan({ entries, cards, today, saved, paid, plans }: 
   useEffect(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(WEEKLY_PLAN_KEY) ?? "{}");
-      setWeeks(stored); setDraft(stored[mondayOf(today)] ?? { income: "", spending: "" });
+      const migrated = Object.fromEntries(Object.entries(stored as Record<string, WeeklyInputs>).map(([week, values]) => [week, { income: migrateStoredMoney(values.income), spending: migrateStoredMoney(values.spending) }]));
+      setWeeks(migrated); setDraft(migrated[mondayOf(today)] ?? { income: "", spending: "" });
     } catch { setMessage("Your weekly plan could not be loaded. Enter the amounts again."); }
   }, [today]);
   const changeWeek = (value: string) => {

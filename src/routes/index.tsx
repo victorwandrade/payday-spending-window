@@ -24,6 +24,8 @@ import { StatementPaymentControls } from "@/components/StatementPaymentControls"
 import { StatementSavingsPlanner } from "@/components/StatementSavingsPlanner";
 import { WeeklySalaryPlan } from "@/components/WeeklySalaryPlan";
 import { CARD_PLAN_KEY, WEEKLY_PLAN_KEY, type CardFundingPlan, type CardFundingPlans } from "@/lib/weekly-plan";
+import { parseReais, formatReaisInput, migrateStoredMoney, MONEY_HELP } from "@/lib/money";
+import { BackupControls } from "@/components/BackupControls";
 import { CostList } from "@/components/CostList";
 import { brl, deadlineFromDuration, fromISO, isSavingsEntry, occurrences, savingsOptions, savingsProgress, toISO, type DurationUnit, type Entry, type Frequency } from "@/lib/finance";
 import {
@@ -190,10 +192,10 @@ function Index() {
   const updateAmount = (id: string) => {
     const entry = entries.find((item) => item.id === id);
     if (!entry) return;
-    const value = window.prompt(`New recurring amount for ${entry.name} (R$)`, String(entry.amount).replace(".", ","));
+    const value = window.prompt(`New recurring amount for ${entry.name} (R$)`, formatReaisInput(entry.amount));
     if (value === null) return;
-    const amount = Number.parseFloat(value.replace(",", "."));
-    if (!Number.isFinite(amount) || amount <= 0) return;
+    const amount = parseReais(value);
+    if (amount === null || amount <= 0) { window.alert(MONEY_HELP); return; }
     setEntries((current) => current.map((item) => item.id === id ? { ...item, amount } : item));
   };
 
@@ -217,6 +219,8 @@ function Index() {
             </div>
           )}
         </nav>
+
+        {loaded && <BackupControls />}
 
         <header className="grid gap-6 py-10 md:grid-cols-[1fr_auto] md:items-end lg:py-14">
           <div className="max-w-3xl">
@@ -378,8 +382,8 @@ function SplitPurchases({ entries, cards, today, onAdvance }: { entries: Entry[]
           const n = Math.min(left.length, Math.max(1, Math.floor(Number(count) || 1)));
           const chosen = left.slice(-n);
           const original = Math.round(chosen.reduce((s, c) => s + c.amount, 0) * 100) / 100;
-          const typed = cost.trim() === "" ? original : Number.parseFloat(cost.replace(/\./g, "").replace(",", "."));
-          const valid = Number.isFinite(typed) && typed > 0 && typed <= original;
+          const typed = cost.trim() === "" ? original : parseReais(cost);
+          const valid = typed !== null && typed > 0 && typed <= original;
           return (
           <li key={entry.id} className="py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -396,11 +400,11 @@ function SplitPurchases({ entries, cards, today, onAdvance }: { entries: Entry[]
                 </label>
                 <p className="mt-2 text-xs text-muted-foreground">Installments {chosen.map((c) => c.installment).join(", ")} of {entry.installments} · originally {brl(original)}</p>
                 <label className="mt-3 block">What is the new cost for them? (R$)
-                  <input className={inputClass + " mt-1"} inputMode="decimal" value={cost} onChange={(event) => setCost(event.target.value)} placeholder={String(original).replace(".", ",")} />
+                  <input className={inputClass + " mt-1"} inputMode="decimal" value={cost} onChange={(event) => setCost(event.target.value)} placeholder={formatReaisInput(original)} />
                 </label>
-                {valid && <p className="mt-3 text-muted-foreground">You'll pay {brl(typed)} on the bill due {fmtShortDate(billForPurchase(card, today).dueDate)}{typed < original ? `, saving ${brl(Math.round((original - typed) * 100) / 100)}` : ""}.</p>}
+                {valid && typed !== null && <p className="mt-3 text-muted-foreground">You'll pay {brl(typed)} on the bill due {fmtShortDate(billForPurchase(card, today).dueDate)}{typed < original ? `, saving ${brl(Math.round((original - typed) * 100) / 100)}` : ""}.</p>}
                 <div className="mt-4 flex gap-2">
-                  <Button size="sm" disabled={!valid} onClick={() => { onAdvance(entry.id, advanceLatest(entry, card, today, n, typed)); close(); }}>Confirm advance</Button>
+                  <Button size="sm" disabled={!valid} onClick={() => { if (typed === null) return; onAdvance(entry.id, advanceLatest(entry, card, today, n, typed)); close(); }}>Confirm advance</Button>
                   <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
                 </div>
               </div>
@@ -438,7 +442,7 @@ function ExpenseForm({ cards, today, onAdd, onAddCard }: { cards: CreditCard[]; 
   const [newDueDay, setNewDueDay] = useState("");
   const [added, setAdded] = useState("");
   const isCard = method === "new-card" || cards.some((card) => card.id === method);
-  const numericAmount = Number.parseFloat(amount.replace(",", ".")) || 0;
+  const numericAmount = parseReais(amount) ?? 0;
   const installmentCount = Math.max(2, Number.parseInt(installments) || 2);
 
   const submit = (event: React.FormEvent) => {
@@ -557,7 +561,9 @@ function ExpenseForm({ cards, today, onAdd, onAddCard }: { cards: CreditCard[]; 
           </div>
         )}
 
-        <Button type="submit" className="mt-1 w-full" size="lg"><Plus className="h-4 w-4" /> Add expense</Button>
+        <p className="text-xs text-muted-foreground">{MONEY_HELP}</p>
+        {amount.trim() && parseReais(amount) === null && <p role="alert" className="text-sm text-destructive">Enter a valid amount before adding this expense.</p>}
+        <Button type="submit" disabled={numericAmount <= 0} className="mt-1 w-full" size="lg"><Plus className="h-4 w-4" /> Add expense</Button>
         {added && <p role="status" className="text-center text-sm text-primary">{added}</p>}
       </form>
     </section>
@@ -729,9 +735,9 @@ const SALARY_KEY = "saldo-salary";
 function SalarySection({ entries, cards, today }: { entries: Entry[]; cards: CreditCard[]; today: string }) {
   const [salary, setSalary] = useState("");
   const [month, setMonth] = useState(today.slice(0, 7));
-  useEffect(() => { setSalary(localStorage.getItem(SALARY_KEY) ?? ""); }, []);
-  const saveSalary = (value: string) => { setSalary(value); localStorage.setItem(SALARY_KEY, value); };
-  const pay = Number.parseFloat(salary.replace(/\./g, "").replace(",", ".")) || 0;
+  useEffect(() => { setSalary(migrateStoredMoney(localStorage.getItem(SALARY_KEY) ?? "")); }, []);
+  const saveSalary = (value: string) => { setSalary(value); if (parseReais(value) !== null) localStorage.setItem(SALARY_KEY, value); };
+  const pay = parseReais(salary) ?? 0;
   const range = monthRange(month);
   const flow = cashFlow(entries.filter((e) => e.kind !== "income"), cards, range.from, range.to);
   const left = Math.round((pay - flow.costs - flow.savings) * 100) / 100;
@@ -746,9 +752,11 @@ function SalarySection({ entries, cards, today }: { entries: Entry[]; cards: Cre
           <Button variant="outline" size="icon" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight className="h-4 w-4" /></Button>
         </div>
       </div>
-      <label className="mt-6 grid max-w-xs gap-1.5 text-xs font-medium text-muted-foreground">Monthly salary (saved automatically)
+      <label className="mt-6 grid max-w-xs gap-1.5 text-xs font-medium text-muted-foreground">Monthly salary (valid amounts saved automatically)
         <input className={inputClass} inputMode="decimal" placeholder="R$ 0,00" value={salary} onChange={(event) => saveSalary(event.target.value)} />
       </label>
+      <p className="mt-2 text-xs text-muted-foreground">{MONEY_HELP}</p>
+      {salary.trim() && parseReais(salary) === null && <p role="alert" className="text-sm text-destructive">Invalid salary. Your last valid saved amount has not changed.</p>}
       <dl className="mt-6 grid gap-2 font-mono text-sm">
         <div className="flex justify-between"><dt className="text-muted-foreground">Salary</dt><dd className="text-income">+ {brl(pay)}</dd></div>
         <div className="flex justify-between"><dt className="text-muted-foreground">Card bills & costs</dt><dd className="text-expense">− {brl(flow.costs)}</dd></div>
@@ -805,14 +813,16 @@ function CardSavings({ entries, cards, today, saved, onSave, paid, onPaid, onUnd
 
 function SavedAmountForm({ have, onSave }: { have: number; onSave: (value: number) => void }) {
   const inputId = useId();
-  const [value, setValue] = useState(have ? String(have).replace(".", ",") : "");
+  const [value, setValue] = useState(formatReaisInput(have));
   const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
   const submit = (ev: React.FormEvent) => {
     ev.preventDefault();
     const raw = value.trim();
-    const n = Number.parseFloat(raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw) || 0;
-    onSave(Math.max(0, Math.round(n * 100) / 100));
-    setDone(true);
+    const n = parseReais(raw);
+    if (n === null) { setError(MONEY_HELP); return; }
+    try { onSave(n); setDone(true); setError(""); }
+    catch { setError("Could not save. Your saved balance has not changed."); }
   };
   return (
     <form className="mt-4" onSubmit={submit}>
@@ -821,6 +831,8 @@ function SavedAmountForm({ have, onSave }: { have: number; onSave: (value: numbe
         <Input id={inputId} inputMode="decimal" value={value} placeholder="0,00" onChange={(ev) => { setValue(ev.target.value); setDone(false); }} />
         <Button type="submit">Save</Button>
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">{MONEY_HELP}</p>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {done && <p className="mt-1 text-xs text-income">Saved: {brl(have)}</p>}
     </form>
   );
@@ -838,11 +850,12 @@ function SavingsSection({ entries, today, onAdd, onRemove }: { entries: Entry[];
   const [hasSaved, setHasSaved] = useState(false);
   const [savedSoFar, setSavedSoFar] = useState("");
   const first = start || today;
-  const amount = Number.parseFloat(target.replace(",", ".")) || 0;
-  const already = hasSaved ? Math.min(amount, Number.parseFloat(savedSoFar.replace(",", ".")) || 0) : 0;
+  const amount = parseReais(target) ?? 0;
+  const already = hasSaved ? Math.min(amount, parseReais(savedSoFar) ?? 0) : 0;
   const stillNeeded = Math.round((amount - already) * 100) / 100;
   const end = mode === "date" ? deadline : deadlineFromDuration(first, Number(count) || 1, unit);
-  const options = end && amount > 0 ? savingsOptions(stillNeeded, first, end) : [];
+  const moneyValid = parseReais(target) !== null && (!hasSaved || parseReais(savedSoFar) !== null);
+  const options = moneyValid && end && amount > 0 ? savingsOptions(stillNeeded, first, end) : [];
   const plans = entries.map((entry) => ({ entry, progress: savingsProgress(entry, today) })).filter((p) => p.progress);
 
   const add = (option: (typeof options)[number]) => {
@@ -888,6 +901,8 @@ function SavingsSection({ entries, today, onAdd, onRemove }: { entries: Entry[];
             )}
           </div>
         </div>
+        <p className="mt-3 text-xs text-muted-foreground">{MONEY_HELP}</p>
+        {((target.trim() && parseReais(target) === null) || (hasSaved && savedSoFar.trim() && parseReais(savedSoFar) === null)) && <p role="alert" className="text-sm text-destructive">Enter valid amounts to calculate this savings plan.</p>}
         {end && mode === "duration" && <p className="mt-3 text-xs text-muted-foreground">You’ll reach it by {fmtDate(end)}.</p>}
         {options.length > 0 && (
           <div className="mt-6 grid gap-4 md:grid-cols-3">

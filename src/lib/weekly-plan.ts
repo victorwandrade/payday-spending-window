@@ -6,12 +6,8 @@ export const CARD_PLAN_KEY = "saldo-card-funding-plans";
 export interface CardFundingPlan { due: string; start: string; deadline: string; frequency: "weekly" | "biweekly" }
 export type CardFundingPlans = Record<string, CardFundingPlan>;
 export interface WeeklyInputs { income: string; spending: string }
-export function moneyInput(value: string) {
-  const normalized = value.trim().includes(",") ? value.trim().replace(/\./g, "").replace(",", ".") : value.trim();
-  if (!normalized || !/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
-  const amount = Number(normalized);
-  return Number.isFinite(amount) ? amount : null;
-}
+export { parseReais as moneyInput } from "@/lib/money";
+
 const round = (value: number) => Math.round(value * 100) / 100;
 export function shiftDays(date: string, days: number) {
   const d = fromISO(date);

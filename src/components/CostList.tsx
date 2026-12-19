@@ -1,3 +1,4 @@
+import { parseReais, formatReaisInput, MONEY_HELP } from "@/lib/money";
 import { useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -70,19 +71,19 @@ export function CostList({ entries, cards, onSave, onRemove }: { entries: Entry[
 
 function EditForm({ entry, cards, onSave, onCancel }: { entry: Entry; cards: CreditCard[]; onSave: (e: Entry) => void; onCancel: () => void }) {
   const [name, setName] = useState(entry.name);
-  const [amount, setAmount] = useState(String(entry.amount).replace(".", ","));
+  const [amount, setAmount] = useState(formatReaisInput(entry.amount));
   const [date, setDate] = useState(entry.date);
   const [frequency, setFrequency] = useState<Frequency>(entry.frequency);
   const [endDate, setEndDate] = useState(entry.endDate ?? "");
   const [pay, setPay] = useState(entry.paymentMethod === "card" && entry.cardId ? entry.cardId : entry.paymentMethod ?? "pix");
   const [installments, setInstallments] = useState(String(entry.installments ?? 1));
-  const value = Number.parseFloat(amount.replace(/\./g, "").replace(",", "."));
+  const value = parseReais(amount);
   const isCard = pay !== "pix" && pay !== "cash";
-  const valid = name.trim() && Number.isFinite(value) && value > 0 && date && (!endDate || endDate >= date);
+  const valid = name.trim() && value !== null && value > 0 && date && (!endDate || endDate >= date);
   const label = "text-xs text-muted-foreground";
   const sel = "h-9 w-full rounded-md border bg-background px-2 text-sm";
   const save = () => {
-    if (!valid) return;
+    if (!valid || value === null) return;
     onSave(applyEdit(entry, {
       name: name.trim(), amount: Math.round(value * 100) / 100, date, frequency,
       endDate: frequency !== "once" && endDate ? endDate : undefined,
@@ -104,6 +105,8 @@ function EditForm({ entry, cards, onSave, onCancel }: { entry: Entry; cards: Cre
           {cards.map((c) => <option key={c.id} value={c.id}>{c.nickname}</option>)}
         </select></label>
       {isCard && frequency === "once" && <label className="space-y-1"><span className={label}>Split into how many months</span><Input type="number" min={1} value={installments} onChange={(e) => setInstallments(e.target.value)} /></label>}
+      <p className="text-xs text-muted-foreground sm:col-span-2">{MONEY_HELP}</p>
+      {amount.trim() && value === null && <p role="alert" className="text-sm text-destructive sm:col-span-2">Enter a valid amount. Changes have not been saved.</p>}
       <div className="flex gap-2 sm:col-span-2">
         <Button size="sm" disabled={!valid} onClick={save}>Save changes</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>

@@ -64,8 +64,8 @@ describe("Monday weekly planning", () => {
     expect(p.cardSavings).toBe(0);
     expect(p.funding.map((f) => f.extra)).toEqual([0, 0]);
   });
-  it("accepts Brazilian and decimal amounts without silently accepting malformed values", () => {
-    expect([moneyInput("1.500,50"), moneyInput("1500.50"), moneyInput("0")]).toEqual([1500.5, 1500.5, 0]);
+  it("accepts Brazilian amounts without silently accepting malformed values", () => {
+    expect([moneyInput("1.500,50"), moneyInput("1.500"), moneyInput("0")]).toEqual([1500.5, 1500, 0]);
     expect([moneyInput("abc"), moneyInput(""), moneyInput("-10"), moneyInput("12junk")]).toEqual([null, null, null, null]);
   });
 });
